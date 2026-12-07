@@ -7,8 +7,8 @@ import json
 import sys
 from pathlib import Path
 
-from .analyzer import analyze_impact, project_summary
-from .report import impact_markdown
+from .analyzer import analyze_impact, merge_dependency_graphs, project_summary
+from .report import impact_markdown, impact_sarif
 from .scanner import scan_project
 
 
@@ -32,9 +32,26 @@ def build_parser() -> argparse.ArgumentParser:
     scan.add_argument("--output", help="Write output to a file instead of stdout")
 
     impact = subparsers.add_parser("impact", help="Analyze dependents of changed metadata")
-    impact.add_argument("project", help="Path to the Salesforce DX project")
-    impact.add_argument("--changed", nargs="+", required=True, help="Changed metadata paths or unique names")
-    impact.add_argument("--format", choices={"markdown", "json"}, default="markdown")
+    impact.add_argument("project", help="Path to the current Salesforce DX project")
+    impact.add_argument(
+        "--baseline-project",
+        help=(
+            "Optional pre-change Salesforce DX project. Its graph is merged with the current "
+            "graph so deleted metadata and removed dependencies remain visible."
+        ),
+    )
+    impact.add_argument(
+        "--changed",
+        nargs="+",
+        required=True,
+        help="Changed metadata paths or unique names, relative to the project root",
+    )
+    impact.add_argument(
+        "--format",
+        choices={"markdown", "json", "sarif"},
+        default="markdown",
+        help="Report format (SARIF 2.1.0 is suitable for GitHub code scanning)",
+    )
     impact.add_argument("--output", help="Write report to a file instead of stdout")
     return parser
 
@@ -60,9 +77,15 @@ def main(argv: list[str] | None = None) -> int:
             _write_output(output, args.output)
             return 0
 
+        if args.baseline_project:
+            baseline_graph = scan_project(args.baseline_project)
+            graph = merge_dependency_graphs(graph, baseline_graph)
+
         report = analyze_impact(graph, args.changed)
         if args.format == "json":
             output = json.dumps(report.to_dict(), indent=2)
+        elif args.format == "sarif":
+            output = impact_sarif(report, graph)
         else:
             output = impact_markdown(report, graph)
         _write_output(output, args.output)

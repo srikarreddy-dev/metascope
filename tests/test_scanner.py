@@ -46,6 +46,7 @@ export default class InvoiceLine extends LightningElement {
     assert ("lwc/invoiceLine", "references_component") in relations
     assert ("lwc/invoiceLine", "passes_public_property") in relations
     assert ("lwc/invoiceLine", "handles_child_event") in relations
+    assert graph.nodes["lwc/invoiceDashboard"].path == "force-app/main/default/lwc/invoiceDashboard/invoiceDashboard.js"
     property_edges = [
         edge for edge in edges if edge.relation == "passes_public_property"
     ]

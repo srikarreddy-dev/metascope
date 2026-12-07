@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.0 — Enterprise CI and deployment intelligence
+
+- Add SARIF 2.1.0 output for direct and transitive dependency findings.
+- Include source artifact locations, evidence line numbers, related changed-metadata locations, and stable finding fingerprints.
+- Add findings for unmapped changed paths and changes with no detected downstream dependents.
+- Add baseline-aware impact analysis that retains deleted metadata and pre-change dependency edges.
+- Introduce a transparent 0–100 risk score with direct, transitive, test-gap, and unmapped-path factors.
+- Add a copyable GitHub Actions workflow that compares base/head metadata snapshots and uploads SARIF to code scanning.
+- Add CLI, analyzer, and SARIF regression tests.
+
 ## 0.5.0 — Reactive data and event intelligence
 
 - Extract default and aliased named static JavaScript import bindings.

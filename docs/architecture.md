@@ -16,8 +16,8 @@
 - lwc_template.py uses Python's HTMLParser to extract local `c-*` child components and `lightning-*` base components from LWC templates, retaining opening-tag evidence.
 - models.py defines metadata nodes, dependency edges, the graph, and impact report.
 - analyzer.py follows reverse dependency edges to find consumers of changed artifacts.
-- report.py formats Markdown impact reports.
-- cli.py provides scan and impact commands and JSON output.
+- report.py formats Markdown reports and SARIF 2.1.0 findings.
+- cli.py provides scan and impact commands, baseline graph merging, and Markdown/JSON/SARIF output.
 
 ## Extraction strategy
 
@@ -131,13 +131,27 @@ The JavaScript extractor recognizes direct expressions of the form `dispatchEven
 
 For Lightning base components, MetaScope checks whether a simple `on*={handler}` reference resolves to a conventional method in the parent component. It does not attempt to infer which events a base component emits. Dynamic handler expressions, arrow-function fields, event names constructed at runtime, and CustomEvent instances created in one place and dispatched elsewhere are outside this extractor's scope.
 
+### Baseline-aware deployment impact
+
+The `impact` command accepts an optional `--baseline-project` snapshot. MetaScope scans the current and baseline Salesforce DX trees, then merges their graphs while preferring current node metadata and retaining baseline-only nodes and edges. This allows a deleted artifact to remain resolvable and preserves dependencies that existed before a change. The union is intentionally conservative and can over-report references that the pull request removed; it must not be treated as a deployment plan or an exact diff of runtime behavior.
+
+The supplied GitHub Actions example compares file inventories and SHA-256 content hashes between the pull-request base and head snapshots. It recognizes the same metadata suffixes and conventional LWC bundle entry files that the scanner supports, passes the changed paths to `metascope impact`, and uploads the resulting SARIF report. This is snapshot comparison, not an org deployment-diff or Metadata API validation.
+
+### Explainable risk score
+
+The risk score is a heuristic from 0 to 100, not a probability. Direct dependents contribute 5 points each (capped at 40), transitive dependents contribute 2 points each (capped at 25), an affected graph with no conventionally named Apex test class adds 15 points, and each analysis containing unmapped changed paths adds 20 points. The score is capped at 100. Labels are low (0–19), moderate (20–44), high (45–69), and critical (70–100). If no changed path maps to scanned metadata, the risk is unknown and no numeric score is reported. The test factor is only a naming-convention heuristic; it does not measure test coverage or test relevance.
+
+### SARIF output
+
+`impact --format sarif` emits SARIF 2.1.0 with three rule IDs: `METASCOPE001` for direct/transitive dependency impact, `METASCOPE002` for unmapped changed paths, and `METASCOPE003` when no downstream dependents are detected. Findings include source artifact URIs, available line numbers, related changed-metadata locations, risk properties, and stable partial fingerprints. GitHub code scanning can display these findings after the SARIF file is uploaded with the required repository permission.
+
 ## Graph direction
 
 An edge A -> B means artifact A references or consumes artifact B. For example, an Apex class that queries Invoice__c has an edge from the class to the custom object. When Invoice__c changes, impact traversal follows reverse edges to discover classes and other consumers.
 
 ## Risk heuristic
 
-The initial risk label is a transparent heuristic based on the number of direct and transitive dependents and whether changed paths could be mapped. It is not a probability, a Salesforce deployment status, or a substitute for test execution. Thresholds are intentionally visible in analyzer.py and should be calibrated only with a documented evaluation dataset.
+The risk label and 0–100 score use the documented direct-dependency, transitive-dependency, test-name, and unmapped-path weights above. They are not probabilities, Salesforce deployment statuses, or substitutes for test execution. Thresholds are intentionally visible in analyzer.py and should be calibrated only with a documented evaluation dataset.
 
 ## Known limitations
 
@@ -149,6 +163,8 @@ The initial risk label is a transparent heuristic based on the number of direct 
 - Template event edges record declared `on*` bindings; custom-event correlation is limited to direct statically named CustomEvent dispatches and conventional class methods. Lightning base-component event emission is not validated.
 - Apex method-level edges resolve only the supported public/global static `@AuraEnabled` declaration subset; overloaded signatures and namespace/package ambiguity are not fully modeled.
 - Test recommendations use graph reachability plus class-name conventions; they do not claim code coverage or prove that a test exercises a changed path.
+- Baseline/current graph union can over-report dependencies removed by a change; it favors recall over precision and is not a deployment API diff.
+- SARIF findings are static review signals. A low score or no-dependents result is not proof that a deployment is safe.
 - Only common Salesforce DX file layouts are recognized.
 
 ## Validation approach
