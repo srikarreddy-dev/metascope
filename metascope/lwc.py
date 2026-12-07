@@ -1,7 +1,7 @@
-"""Static JavaScript helpers for Lightning Web Components.
+"""Static JavaScript import extraction for Lightning Web Components.
 
-The lexer intentionally supports a conservative subset. It is not a complete
-ECMAScript parser and should not be used as a compiler or security boundary.
+This is a deliberately small lexer for static ES module imports, not a full
+JavaScript parser. It ignores comments, template literals, and dynamic imports.
 """
 from __future__ import annotations
 
@@ -11,9 +11,9 @@ from dataclasses import dataclass
 @dataclass(frozen=True, slots=True)
 class LwcImport:
     """A static import specifier and its source location."""
-
     specifier: str
     line: int
+
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,16 +38,16 @@ def _tokens(source: str) -> list[_Token]:
     while i < len(source):
         char = source[i]
         nxt = source[i + 1] if i + 1 < len(source) else ""
-        if char in " \\t\\f":
+        if char in " \t\f":
             i += 1
-        elif char in "\\r\\n":
-            if char == "\\r" and nxt == "\\n":
+        elif char in "\r\n":
+            if char == "\r" and nxt == "\n":
                 i += 1
             i += 1
             line += 1
         elif char == "/" and nxt == "/":
             i += 2
-            while i < len(source) and source[i] not in "\\r\\n":
+            while i < len(source) and source[i] not in "\r\n":
                 i += 1
         elif char == "/" and nxt == "*":
             i += 2
@@ -55,8 +55,8 @@ def _tokens(source: str) -> list[_Token]:
                 if source[i] == "*" and i + 1 < len(source) and source[i + 1] == "/":
                     i += 2
                     break
-                if source[i] in "\\r\\n":
-                    if source[i] == "\\r" and i + 1 < len(source) and source[i + 1] == "\\n":
+                if source[i] in "\r\n":
+                    if source[i] == "\r" and i + 1 < len(source) and source[i + 1] == "\n":
                         i += 1
                     line += 1
                 i += 1
@@ -67,10 +67,10 @@ def _tokens(source: str) -> list[_Token]:
             value: list[str] = []
             while i < len(source):
                 current = source[i]
-                if current == "\\\\" and i + 1 < len(source):
+                if current == "\\" and i + 1 < len(source):
                     value.append(source[i + 1])
-                    if source[i + 1] in "\\r\\n":
-                        if source[i + 1] == "\\r" and i + 2 < len(source) and source[i + 2] == "\\n":
+                    if source[i + 1] in "\r\n":
+                        if source[i + 1] == "\r" and i + 2 < len(source) and source[i + 2] == "\n":
                             i += 1
                         line += 1
                     i += 2
@@ -78,8 +78,8 @@ def _tokens(source: str) -> list[_Token]:
                     i += 1
                     break
                 else:
-                    if current in "\\r\\n":
-                        if current == "\\r" and i + 1 < len(source) and source[i + 1] == "\\n":
+                    if current in "\r\n":
+                        if current == "\r" and i + 1 < len(source) and source[i + 1] == "\n":
                             i += 1
                         line += 1
                     else:
@@ -89,14 +89,14 @@ def _tokens(source: str) -> list[_Token]:
         elif char == "`":
             i += 1
             while i < len(source):
-                if source[i] == "\\\\" and i + 1 < len(source):
+                if source[i] == "\\" and i + 1 < len(source):
                     i += 2
                 elif source[i] == "`":
                     i += 1
                     break
                 else:
-                    if source[i] in "\\r\\n":
-                        if source[i] == "\\r" and i + 1 < len(source) and source[i + 1] == "\\n":
+                    if source[i] in "\r\n":
+                        if source[i] == "\r" and i + 1 < len(source) and source[i + 1] == "\n":
                             i += 1
                         line += 1
                     i += 1
@@ -113,7 +113,6 @@ def _tokens(source: str) -> list[_Token]:
 
 def extract_lwc_imports(source: str) -> list[LwcImport]:
     """Extract static ES imports, including multiline and side-effect imports."""
-
     tokens = _tokens(source)
     imports: list[LwcImport] = []
     seen: set[tuple[str, int]] = set()
@@ -130,11 +129,8 @@ def extract_lwc_imports(source: str) -> list[LwcImport]:
                 current = tokens[candidate]
                 if current.value == ";":
                     break
-                if (
-                    current.kind == "identifier"
-                    and current.value == "import"
-                    and current.line > token.line
-                ):
+                if (current.kind == "identifier" and current.value == "import"
+                        and current.line > token.line):
                     break
                 if current.kind == "identifier" and current.value == "from":
                     following = tokens[candidate + 1]
@@ -150,8 +146,9 @@ def extract_lwc_imports(source: str) -> list[LwcImport]:
     return imports
 
 
+
 def extract_lwc_api_members(source: str) -> list[LwcApiMember]:
-    """Extract names immediately declared with the LWC @api decorator.
+    """Extract names declared with the LWC @api decorator.
 
     Supports public fields and decorated getters/setters. It deliberately
     does not infer members from comments, strings, or undecorated declarations.
