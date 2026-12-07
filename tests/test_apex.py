@@ -36,3 +36,27 @@ def test_tokenizer_handles_unterminated_comment_and_string_safely():
     assert tokenize_apex("/* never closed InvoiceService") == []
     values = [token.value for token in tokenize_apex("String value = 'never closed InvoiceService")]
     assert values == ["String", "value"]
+
+
+
+def test_extracts_only_public_static_aura_enabled_methods():
+    from metascope.apex import extract_aura_enabled_methods
+
+    source = """public with sharing class AccountController {
+    @AuraEnabled(cacheable=true)
+    public static List<Account> getAccounts(String searchKey) {
+        return new List<Account>();
+    }
+
+    @AuraEnabled
+    private static void privateMethod() {}
+    @AuraEnabled
+    public void nonStaticMethod() {}
+    // @AuraEnabled public static void fakeComment() {}
+    String note = '@AuraEnabled public static void fakeString() {}';
+}
+"""
+    methods = extract_aura_enabled_methods(source)
+    assert [(method.name, method.line) for method in methods] == [
+        ("getAccounts", 3)
+    ]
