@@ -17,8 +17,10 @@ def impact_markdown(report: ImpactReport, graph: DependencyGraph) -> str:
         "",
         f"**Estimated risk: {report.risk.upper()}**",
         "",
-        "> This is a static, name-based estimate—not a deployment approval. "
-        "Review each evidence line and validate with Salesforce tests.",
+        (
+            "> This is a static, name-based estimate—not a deployment approval. "
+            "Review each evidence line and validate with Salesforce tests."
+        ),
         "",
         "## Changed metadata",
         "",

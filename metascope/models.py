@@ -39,9 +39,13 @@ class DependencyGraph:
         self.nodes[node.key] = node
 
     def add_edge(self, edge: DependencyEdge) -> None:
-        if edge.source != edge.target and edge.source in self.nodes and edge.target in self.nodes:
-            if edge not in self.edges:
-                self.edges.append(edge)
+        if (
+            edge.source != edge.target
+            and edge.source in self.nodes
+            and edge.target in self.nodes
+            and edge not in self.edges
+        ):
+            self.edges.append(edge)
 
     def to_dict(self) -> dict[str, Any]:
         return {
