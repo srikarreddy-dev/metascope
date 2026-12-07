@@ -49,10 +49,17 @@ class DependencyGraph:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "nodes": [asdict(node) for node in sorted(self.nodes.values(), key=lambda item: item.key)],
-            "edges": [asdict(edge) for edge in sorted(
-                self.edges, key=lambda item: (item.source, item.target, item.relation)
-            )],
+            "nodes": [
+                asdict(node)
+                for node in sorted(self.nodes.values(), key=lambda item: item.key)
+            ],
+            "edges": [
+                asdict(edge)
+                for edge in sorted(
+                    self.edges,
+                    key=lambda item: (item.source, item.target, item.relation),
+                )
+            ],
         }
 
 
@@ -65,6 +72,7 @@ class ImpactReport:
     transitive_dependents: tuple[str, ...]
     recommended_tests: tuple[str, ...]
     risk: str
+    risk_score: int | None
     risk_reasons: tuple[str, ...]
     unknown_paths: tuple[str, ...] = ()
 

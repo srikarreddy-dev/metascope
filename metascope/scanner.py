@@ -131,7 +131,12 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
             continue
         name, kind = identity
         key = f"lwc/{name}" if kind == "lwc" else relative.as_posix()
-        graph.add_node(MetadataNode(key=key, name=name, kind=kind, path=key))
+        node_path = (
+            (relative.parent / f"{name}.js").as_posix()
+            if kind == "lwc"
+            else key
+        )
+        graph.add_node(MetadataNode(key=key, name=name, kind=kind, path=node_path))
         names_to_keys[name].add(key)
         try:
             file_text = path.read_text(encoding="utf-8", errors="replace")

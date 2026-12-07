@@ -6,7 +6,7 @@
 
 MetaScope scans a local Salesforce DX source tree, builds a metadata dependency graph, and estimates which artifacts may be affected by a proposed change. It is designed for developer workstations and CI pipelines; it does not require Salesforce credentials or connect to an org.
 
-> **Status:** Early alpha (v0.5.0). MetaScope combines conservative Apex lexical analysis, structured Flow XML extraction, static LWC import and reactive-wire analysis, method-level Apex dependency resolution, and LWC template/event-contract analysis. It is not a complete Apex/JavaScript/HTML compiler or deployment approval system. Every finding includes source evidence for human review.
+> **Status:** Early alpha (v0.6.0). MetaScope combines conservative Apex lexical analysis, structured Flow XML extraction, static LWC import and reactive-wire analysis, method-level Apex dependency resolution, and LWC template/event-contract analysis. It is not a complete Apex/JavaScript/HTML compiler or deployment approval system. Every finding includes source evidence for human review.
 
 ## Why this exists
 
@@ -35,7 +35,9 @@ Salesforce changes often cross boundaries between Apex, Flows, Lightning Web Com
 - Build a directed dependency graph with source path, relation type, line number, and evidence excerpt.
 - Trace direct and transitive dependents of changed metadata.
 - Suggest Apex test classes using dependency reachability and conventional test-class naming.
-- Emit JSON for automation or Markdown for pull-request and deployment reviews.
+- Emit JSON, Markdown, and SARIF 2.1.0 reports for local reviews and GitHub code scanning.
+- Calculate an explainable 0–100 impact-risk score with explicit dependency, test-gap, and unmapped-path factors.
+- Compare current and pre-change Salesforce DX snapshots so deleted metadata and removed dependencies remain in the impact graph.
 - Run entirely offline with Python's standard library.
 
 ## Quick start
@@ -77,6 +79,23 @@ metascope impact /path/to/salesforce-dx-project \
   --changed force-app/main/default/objects/Order__c/Order__c.object-meta.xml \
   --format json --output impact.json
 ~~~
+
+Generate SARIF for GitHub code scanning and compare against a pre-change snapshot:
+
+~~~bash
+metascope impact /path/to/current-project \
+  --baseline-project /path/to/base-project \
+  --changed force-app/main/default/objects/Order__c/Order__c.object-meta.xml \
+  --format sarif --output metascope.sarif
+~~~
+
+The baseline graph is merged with the current graph. This preserves deleted metadata and dependencies removed by the change, intentionally favoring a conservative impact estimate over silently losing pre-change relationships.
+
+### GitHub Actions integration
+
+A copyable pull-request workflow is provided at [examples/github-actions/metascope-impact.yml](examples/github-actions/metascope-impact.yml). Copy it into your Salesforce repository at `.github/workflows/metascope-impact.yml`. It checks out the pull-request head and base snapshots, detects changed supported Salesforce metadata files, runs MetaScope against both snapshots, and uploads SARIF findings to GitHub code scanning.
+
+The example checks out MetaScope from its `main` branch. For a production workflow, pin that checkout to a reviewed release tag or commit SHA. The workflow needs the `contents: read`, `pull-requests: read`, and `security-events: write` permissions. It saves SARIF as a workflow artifact for all pull requests; GitHub code-scanning upload is enabled for same-repository pull requests because fork workflows generally receive a read-only token. Code scanning availability also depends on the repository's GitHub plan and settings.
 
 ## Example output
 
@@ -136,7 +155,8 @@ Salesforce DX source tree
                  - direct dependents
                  - transitive dependents
                  - suggested tests
-                 - risk rationale
+                 - explainable risk score
+                 - SARIF findings for code scanning
 ~~~
 
 See [docs/architecture.md](docs/architecture.md) for design choices and known limitations.
@@ -170,8 +190,11 @@ The project currently has no runtime dependencies. CI installs pytest and ruff a
 - [ ] Full Apex parser and semantic symbol resolution
 - [ ] More complete Flow formula, dynamic reference, and invocable-action handling
 - [ ] Namespace-aware and package-aware symbol resolution
-- [ ] SARIF output and GitHub pull-request annotations
-- [ ] Deployment-diff mode and test-selection evaluation
+- [x] SARIF 2.1.0 output with source locations and stable finding fingerprints
+- [x] Baseline-aware impact analysis for added, modified, and deleted metadata
+- [x] Copyable GitHub Actions workflow that uploads findings to code scanning
+- [x] Explainable risk scoring with dependency-size and test-gap factors
+- [ ] Evidence-based test selection beyond class-name conventions
 - [ ] Benchmarks on documented synthetic and real-world fixture projects
 
 ## Security and privacy
