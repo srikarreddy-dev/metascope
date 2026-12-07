@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Flow xmlns="http://soap.sforce.com/2006/04/metadata">
+    <label>Invoice Approval</label>
+    <processType>AutoLaunchedFlow</processType>
+    <start><object>Invoice__c</object></start>
+    <status>Draft</status>
+</Flow>
