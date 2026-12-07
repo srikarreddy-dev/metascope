@@ -13,6 +13,7 @@ class LwcTemplateComponent:
     namespace: str
     bundle_name: str | None
     line: int
+    evidence: str
     attributes: tuple[tuple[str, str | None], ...]
 
 
@@ -42,12 +43,16 @@ class _TemplateParser(HTMLParser):
             bundle_name = None
         else:
             return
+        start_tag = " ".join((self.get_starttag_text() or normalized).split())
+        if len(start_tag) > 180:
+            start_tag = start_tag[:177] + "..."
         self.components.append(
             LwcTemplateComponent(
                 tag=normalized,
                 namespace=namespace,
                 bundle_name=bundle_name,
                 line=self.getpos()[0],
+                evidence=start_tag,
                 attributes=tuple((name.lower(), value) for name, value in attrs),
             )
         )

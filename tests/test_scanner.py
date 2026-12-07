@@ -46,6 +46,12 @@ export default class InvoiceLine extends LightningElement {
     assert ("lwc/invoiceLine", "references_component") in relations
     assert ("lwc/invoiceLine", "passes_public_property") in relations
     assert ("lwc/invoiceLine", "handles_child_event") in relations
+    property_edges = [
+        edge for edge in edges if edge.relation == "passes_public_property"
+    ]
+    assert any("@api recordId" in edge.evidence for edge in property_edges)
+    event_edges = [edge for edge in edges if edge.relation == "handles_child_event"]
+    assert any("onselected" in edge.evidence for edge in event_edges)
     assert (
         "platform-component/lightning-button",
         "uses_platform_component",

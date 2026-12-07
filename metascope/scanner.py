@@ -142,6 +142,11 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
     for name, keys in names_to_keys.items():
         alias_to_keys[name.rsplit(".", 1)[-1]].update(keys)
 
+    lwc_public_members = {
+        key: {member.name for member in extract_lwc_api_members(javascript)}
+        for key, javascript in lwc_javascript.items()
+    }
+
     for source_key, text in sources.items():
         source_node = graph.nodes[source_key]
 
@@ -184,9 +189,6 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
         if source_node.kind == "lwc":
             javascript = lwc_javascript.get(source_key, "")
             template = lwc_templates.get(source_key, "")
-            public_members = {
-                member.name for member in extract_lwc_api_members(javascript)
-            }
             for reference in extract_lwc_imports(javascript):
                 specifier = reference.specifier
                 targets: set[str] = set()
@@ -245,15 +247,10 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
                         source=source_key,
                         target=target_key,
                         relation="references_component",
-                        evidence=_line_excerpt(template, component.line),
+                        evidence=component.evidence,
                         line=component.line,
                     ))
-                    child_public_members = {
-                        member.name
-                        for member in extract_lwc_api_members(
-                            lwc_javascript.get(target_key, "")
-                        )
-                    }
+                    child_public_members = lwc_public_members.get(target_key, set())
                     for attribute_name, _ in component.attributes:
                         if (
                             attribute_name.startswith("on")
@@ -277,7 +274,7 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
                                 source=source_key,
                                 target=target_key,
                                 relation="passes_public_property",
-                                evidence=_line_excerpt(template, component.line),
+                                evidence=f"{component.evidence} [@api {property_name}]",
                                 line=component.line,
                             ))
                     event_relation = "handles_child_event"
@@ -293,7 +290,7 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
                         source=source_key,
                         target=target_key,
                         relation="uses_platform_component",
-                        evidence=_line_excerpt(template, component.line),
+                        evidence=component.evidence,
                         line=component.line,
                     ))
                     event_relation = "handles_platform_event"
@@ -308,7 +305,7 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
                             source=source_key,
                             target=target_key,
                             relation=event_relation,
-                            evidence=_line_excerpt(template, component.line),
+                            evidence=f"{component.evidence} [{attribute_name}]",
                             line=component.line,
                         ))
             continue
