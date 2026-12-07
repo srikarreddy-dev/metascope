@@ -13,6 +13,7 @@ from pathlib import Path
 
 from .apex import tokenize_apex
 from .flow import extract_flow_references
+from .lwc import extract_lwc_imports
 from .models import DependencyEdge, DependencyGraph, MetadataNode
 
 _METADATA_SUFFIXES = {
@@ -110,6 +111,7 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
 
     graph = DependencyGraph()
     sources: dict[str, str] = {}
+    lwc_javascript: dict[str, str] = {}
     names_to_keys: dict[str, set[str]] = defaultdict(set)
 
     for path in _candidate_files(root):
@@ -123,6 +125,8 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
         names_to_keys[name].add(key)
         try:
             file_text = path.read_text(encoding="utf-8", errors="replace")
+            if kind == "lwc" and path.name == f"{name}.js":
+                lwc_javascript[key] = file_text
             sources[key] = (
                 sources[key] + "\n" + file_text if key in sources else file_text
             )
@@ -170,6 +174,59 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
                         line=reference.line,
                     ))
                     seen_flow.add(identity)
+            continue
+
+        if source_node.kind == "lwc":
+            javascript = lwc_javascript.get(source_key, "")
+            for reference in extract_lwc_imports(javascript):
+                specifier = reference.specifier
+                targets: set[str] = set()
+                relation = "imports_platform_module"
+                if specifier.startswith("@salesforce/apex/"):
+                    apex_target = specifier.removeprefix("@salesforce/apex/").split(".", 1)[0]
+                    targets = names_to_keys.get(apex_target, set())
+                    relation = "invokes_apex"
+                elif specifier.startswith("c/"):
+                    component_target = specifier.removeprefix("c/")
+                    targets = names_to_keys.get(component_target, set())
+                    relation = "references_component"
+                elif specifier.startswith("@salesforce/schema/"):
+                    schema_target = specifier.removeprefix("@salesforce/schema/")
+                    schema_parts = schema_target.split(".")
+                    if schema_parts:
+                        targets.update(names_to_keys.get(schema_parts[0], set()))
+                    if len(schema_parts) > 1:
+                        targets.update(_resolve_targets(
+                            ".".join(schema_parts[:2]), names_to_keys, alias_to_keys
+                        ))
+                    relation = "references_data_model"
+                if targets:
+                    for target_key in targets:
+                        if target_key == source_key:
+                            continue
+                        target_node = graph.nodes[target_key]
+                        graph.add_edge(DependencyEdge(
+                            source=source_key,
+                            target=target_key,
+                            relation=relation,
+                            evidence=_line_excerpt(javascript, reference.line),
+                            line=reference.line,
+                        ))
+                elif relation == "imports_platform_module":
+                    external_key = f"platform/{specifier}"
+                    graph.add_node(MetadataNode(
+                        key=external_key,
+                        name=specifier,
+                        kind="platform_module",
+                        path=specifier,
+                    ))
+                    graph.add_edge(DependencyEdge(
+                        source=source_key,
+                        target=external_key,
+                        relation=relation,
+                        evidence=_line_excerpt(javascript, reference.line),
+                        line=reference.line,
+                    ))
             continue
 
         for target_name, target_keys in names_to_keys.items():
