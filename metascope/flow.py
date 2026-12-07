@@ -85,9 +85,7 @@ def extract_flow_references(source: str) -> list[FlowReference]:
             parent = parents.get(element)
             if parent is not None and _local_name(parent.tag) in _RECORD_CONTAINERS:
                 add(element.text.strip(), "references_data_model")
-        elif tag == "objectType" and element.text:
-            add(element.text.strip(), "references_data_model")
-        elif tag in {"field", "queriedFields"} and element.text:
+        elif tag in {"objectType", "field", "queriedFields"} and element.text:
             add(element.text.strip(), "references_data_model")
 
     return references
