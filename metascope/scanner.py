@@ -192,7 +192,13 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
                     relation = "references_component"
                 elif specifier.startswith("@salesforce/schema/"):
                     schema_target = specifier.removeprefix("@salesforce/schema/")
-                    targets = _resolve_targets(schema_target, names_to_keys, alias_to_keys)
+                    schema_parts = schema_target.split(".")
+                    if schema_parts:
+                        targets.update(names_to_keys.get(schema_parts[0], set()))
+                    if len(schema_parts) > 1:
+                        targets.update(_resolve_targets(
+                            ".".join(schema_parts[:2]), names_to_keys, alias_to_keys
+                        ))
                     relation = "references_data_model"
                 if targets:
                     for target_key in targets:
