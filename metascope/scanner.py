@@ -11,9 +11,17 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
-from .apex import tokenize_apex
+from .apex import extract_aura_enabled_methods, tokenize_apex
 from .flow import extract_flow_references
-from .lwc import extract_lwc_api_members, extract_lwc_imports
+from .lwc import (
+    extract_lwc_api_members,
+    extract_lwc_calls,
+    extract_lwc_event_dispatches,
+    extract_lwc_import_bindings,
+    extract_lwc_imports,
+    extract_lwc_methods,
+    extract_lwc_wires,
+)
 from .lwc_template import extract_lwc_template_components
 from .models import DependencyEdge, DependencyGraph, MetadataNode
 
@@ -146,6 +154,33 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
         key: {member.name for member in extract_lwc_api_members(javascript)}
         for key, javascript in lwc_javascript.items()
     }
+    lwc_methods = {
+        key: extract_lwc_methods(javascript)
+        for key, javascript in lwc_javascript.items()
+    }
+
+    apex_method_keys: dict[tuple[str, str], list[str]] = defaultdict(list)
+    for class_key, class_text in sources.items():
+        class_node = graph.nodes[class_key]
+        if class_node.kind != "apex_class":
+            continue
+        for method in extract_aura_enabled_methods(class_text):
+            method_key = f"apex-method/{class_key}#{method.name}"
+            method_name = f"{class_node.name}.{method.name}"
+            graph.add_node(MetadataNode(
+                key=method_key,
+                name=method_name,
+                kind="apex_method",
+                path=f"{class_node.path}#{method.name}",
+            ))
+            graph.add_edge(DependencyEdge(
+                source=method_key,
+                target=class_key,
+                relation="declared_in_class",
+                evidence=f"@AuraEnabled {method.name}",
+                line=method.line,
+            ))
+            apex_method_keys[(class_node.name, method.name)].append(method_key)
 
     for source_key, text in sources.items():
         source_node = graph.nodes[source_key]
@@ -189,6 +224,11 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
         if source_node.kind == "lwc":
             javascript = lwc_javascript.get(source_key, "")
             template = lwc_templates.get(source_key, "")
+            import_bindings = extract_lwc_import_bindings(javascript)
+            bindings_by_local = {binding.local_name: binding for binding in import_bindings}
+            called_identifiers = extract_lwc_calls(javascript)
+            wires = extract_lwc_wires(javascript)
+
             for reference in extract_lwc_imports(javascript):
                 specifier = reference.specifier
                 targets: set[str] = set()
@@ -238,11 +278,111 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
                         line=reference.line,
                     ))
 
+            for binding in import_bindings:
+                if not binding.specifier.startswith("@salesforce/apex/"):
+                    continue
+                if binding.local_name not in called_identifiers:
+                    continue
+                apex_target = binding.specifier.removeprefix("@salesforce/apex/")
+                if "." not in apex_target:
+                    continue
+                controller_name, method_name = apex_target.split(".", 1)
+                method_keys = apex_method_keys.get((controller_name, method_name), [])
+                if len(method_keys) == 1:
+                    graph.add_edge(DependencyEdge(
+                        source=source_key,
+                        target=method_keys[0],
+                        relation="invokes_apex_method",
+                        evidence=_line_excerpt(javascript, binding.line),
+                        line=binding.line,
+                    ))
+
+            for wire in wires:
+                binding = bindings_by_local.get(wire.adapter)
+                if binding is None:
+                    continue
+                component_name = source_key.removeprefix("lwc/")
+                wire_key = f"lwc-wire/{component_name}.{wire.property_name}"
+                graph.add_node(MetadataNode(
+                    key=wire_key,
+                    name=wire.property_name,
+                    kind="lwc_wire",
+                    path=f"{source_key}.js:{wire.line}",
+                ))
+                wire_evidence = _line_excerpt(javascript, wire.line)
+                graph.add_edge(DependencyEdge(
+                    source=source_key,
+                    target=wire_key,
+                    relation="declares_wire",
+                    evidence=wire_evidence,
+                    line=wire.line,
+                ))
+
+                if binding.specifier.startswith("@salesforce/apex/"):
+                    apex_target = binding.specifier.removeprefix("@salesforce/apex/")
+                    if "." in apex_target:
+                        controller_name, method_name = apex_target.split(".", 1)
+                        method_keys = apex_method_keys.get((controller_name, method_name), [])
+                        if len(method_keys) == 1:
+                            graph.add_edge(DependencyEdge(
+                                source=wire_key,
+                                target=method_keys[0],
+                                relation="wires_apex_method",
+                                evidence=wire_evidence,
+                                line=wire.line,
+                            ))
+                        else:
+                            class_targets = names_to_keys.get(controller_name, set())
+                            if len(class_targets) == 1:
+                                graph.add_edge(DependencyEdge(
+                                    source=wire_key,
+                                    target=next(iter(class_targets)),
+                                    relation="wires_apex",
+                                    evidence=wire_evidence,
+                                    line=wire.line,
+                                ))
+                elif binding.specifier.startswith("lightning/"):
+                    module_key = f"platform/{binding.specifier}"
+                    graph.add_node(MetadataNode(
+                        key=module_key,
+                        name=binding.specifier,
+                        kind="platform_module",
+                        path=binding.specifier,
+                    ))
+                    graph.add_edge(DependencyEdge(
+                        source=wire_key,
+                        target=module_key,
+                        relation="wires_data_from",
+                        evidence=wire_evidence,
+                        line=wire.line,
+                    ))
+
+                for property_name in wire.reactive_parameters:
+                    property_key = f"lwc-property/{component_name}.{property_name}"
+                    graph.add_node(MetadataNode(
+                        key=property_key,
+                        name=property_name,
+                        kind="lwc_property",
+                        path=f"{source_key}.js#{property_name}",
+                    ))
+                    graph.add_edge(DependencyEdge(
+                        source=wire_key,
+                        target=property_key,
+                        relation="depends_on_reactive_property",
+                        evidence=f"{wire_evidence} [reactive parameter {property_name}]",
+                        line=wire.line,
+                    ))
+
+            parent_methods = lwc_methods.get(source_key, set())
             for component in extract_lwc_template_components(template):
+                child_events = []
                 if component.namespace == "c":
                     target_key = f"lwc/{component.bundle_name}"
                     if target_key not in graph.nodes:
                         continue
+                    child_events = extract_lwc_event_dispatches(
+                        lwc_javascript.get(target_key, "")
+                    )
                     graph.add_edge(DependencyEdge(
                         source=source_key,
                         target=target_key,
@@ -297,15 +437,62 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
 
                 for attribute_name, attribute_value in component.attributes:
                     if (
-                        attribute_name.startswith("on")
-                        and len(attribute_name) > 2
-                        and attribute_value is not None
+                        not attribute_name.startswith("on")
+                        or len(attribute_name) <= 2
+                        or attribute_value is None
                     ):
+                        continue
+                    graph.add_edge(DependencyEdge(
+                        source=source_key,
+                        target=target_key,
+                        relation=event_relation,
+                        evidence=f"{component.evidence} [{attribute_name}]",
+                        line=component.line,
+                    ))
+                    handler_match = re.fullmatch(
+                        r"\{\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*\}",
+                        attribute_value.strip(),
+                    )
+                    if handler_match is None:
+                        continue
+                    handler_name = handler_match.group(1)
+                    if handler_name not in parent_methods:
+                        unresolved_relation = (
+                            "unresolved_event_handler"
+                            if component.namespace == "c"
+                            else "unresolved_platform_event_handler"
+                        )
                         graph.add_edge(DependencyEdge(
                             source=source_key,
                             target=target_key,
-                            relation=event_relation,
-                            evidence=f"{component.evidence} [{attribute_name}]",
+                            relation=unresolved_relation,
+                            evidence=f"{component.evidence} [{attribute_name}={attribute_value}]",
+                            line=component.line,
+                        ))
+                        continue
+
+                    if component.namespace == "lightning":
+                        graph.add_edge(DependencyEdge(
+                            source=source_key,
+                            target=target_key,
+                            relation="resolves_platform_event_handler",
+                            evidence=f"{component.evidence} [{attribute_name} -> {handler_name}]",
+                            line=component.line,
+                        ))
+                        continue
+
+                    event_name = attribute_name[2:]
+                    for dispatched in child_events:
+                        if dispatched.name != event_name:
+                            continue
+                        graph.add_edge(DependencyEdge(
+                            source=source_key,
+                            target=target_key,
+                            relation="handles_dispatched_event",
+                            evidence=(
+                                f"{component.evidence} [{attribute_name} -> {handler_name}] "
+                                f"matches child {dispatched.evidence} at line {dispatched.line}"
+                            ),
                             line=component.line,
                         ))
             continue

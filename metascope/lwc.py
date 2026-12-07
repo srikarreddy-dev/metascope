@@ -175,3 +175,259 @@ def extract_lwc_api_members(source: str) -> list[LwcApiMember]:
         seen.add(member.value)
         members.append(LwcApiMember(member.value, member.line))
     return members
+
+
+
+@dataclass(frozen=True, slots=True)
+class LwcImportBinding:
+    """A local JavaScript binding imported from a module."""
+
+    local_name: str
+    imported_name: str
+    specifier: str
+    line: int
+
+
+@dataclass(frozen=True, slots=True)
+class LwcWire:
+    """A statically declared @wire adapter and its reactive parameters."""
+
+    adapter: str
+    property_name: str
+    line: int
+    reactive_parameters: tuple[str, ...]
+    is_method: bool
+
+
+@dataclass(frozen=True, slots=True)
+class LwcEventDispatch:
+    """A statically named CustomEvent dispatched by an LWC."""
+
+    name: str
+    line: int
+    evidence: str
+
+
+def _matching_delimiter(tokens: list[_Token], start: int) -> int | None:
+    opening = tokens[start].value
+    closing = {"(": ")", "[": "]", "{": "}"}[opening]
+    depth = 0
+    for index in range(start, len(tokens)):
+        if tokens[index].value == opening:
+            depth += 1
+        elif tokens[index].value == closing:
+            depth -= 1
+            if depth == 0:
+                return index
+    return None
+
+
+def extract_lwc_import_bindings(source: str) -> list[LwcImportBinding]:
+    """Extract default and named static import bindings, including aliases."""
+
+    tokens = _tokens(source)
+    bindings: list[LwcImportBinding] = []
+    for index, token in enumerate(tokens):
+        if token.kind != "identifier" or token.value != "import":
+            continue
+        if index + 1 >= len(tokens) or tokens[index + 1].value == "(":
+            continue
+
+        from_index: int | None = None
+        specifier = ""
+        for candidate in range(index + 1, len(tokens) - 1):
+            current = tokens[candidate]
+            if current.value == ";":
+                break
+            if current.kind == "identifier" and current.value == "from":
+                if tokens[candidate + 1].kind == "string":
+                    from_index = candidate
+                    specifier = tokens[candidate + 1].value
+                break
+            if current.kind == "string" and candidate == index + 1:
+                break
+        if from_index is None:
+            continue
+
+        clause = tokens[index + 1:from_index]
+        if not clause:
+            continue
+
+        if (
+            clause[0].kind == "identifier"
+            and clause[0].value != "type"
+            and (len(clause) == 1 or clause[1].value == ",")
+        ):
+            bindings.append(LwcImportBinding(
+                    local_name=clause[0].value,
+                    imported_name="default",
+                    specifier=specifier,
+                    line=token.line,
+                ))
+
+        star_index = next(
+            (offset for offset, item in enumerate(clause) if item.value == "*"),
+            None,
+        )
+        if (
+            star_index is not None
+            and star_index + 2 < len(clause)
+            and clause[star_index + 1].value == "as"
+        ):
+            bindings.append(LwcImportBinding(
+                    local_name=clause[star_index + 2].value,
+                    imported_name="*",
+                    specifier=specifier,
+                    line=token.line,
+                ))
+
+        open_brace = next(
+            (offset for offset, item in enumerate(clause) if item.value == "{"),
+            None,
+        )
+        if open_brace is not None:
+            close_brace = next(
+                (offset for offset in range(open_brace + 1, len(clause))
+                 if clause[offset].value == "}"),
+                None,
+            )
+            if close_brace is not None:
+                cursor = open_brace + 1
+                while cursor < close_brace:
+                    if clause[cursor].kind != "identifier":
+                        cursor += 1
+                        continue
+                    imported = clause[cursor].value
+                    local = imported
+                    if (
+                        cursor + 2 < close_brace
+                        and clause[cursor + 1].value == "as"
+                        and clause[cursor + 2].kind == "identifier"
+                    ):
+                        local = clause[cursor + 2].value
+                        cursor += 3
+                    else:
+                        cursor += 1
+                    bindings.append(LwcImportBinding(
+                        local_name=local,
+                        imported_name=imported,
+                        specifier=specifier,
+                        line=token.line,
+                    ))
+        continue
+    return bindings
+
+
+def extract_lwc_wires(source: str) -> list[LwcWire]:
+    """Extract @wire decorators, adapter identifiers, and '$property' references."""
+
+    tokens = _tokens(source)
+    wires: list[LwcWire] = []
+    for index in range(len(tokens) - 3):
+        if (
+            tokens[index].value != "@"
+            or tokens[index + 1].kind != "identifier"
+            or tokens[index + 1].value != "wire"
+            or tokens[index + 2].value != "("
+        ):
+            continue
+        end = _matching_delimiter(tokens, index + 2)
+        if end is None or index + 3 >= end:
+            continue
+        adapter = tokens[index + 3]
+        if adapter.kind != "identifier":
+            continue
+        property_index = end + 1
+        if property_index >= len(tokens) or tokens[property_index].kind != "identifier":
+            continue
+        property_token = tokens[property_index]
+        is_method = False
+        if property_index + 1 < len(tokens) and tokens[property_index + 1].value == "(":
+            params_end = _matching_delimiter(tokens, property_index + 1)
+            is_method = (
+                params_end is not None
+                and params_end + 1 < len(tokens)
+                and tokens[params_end + 1].value == "{"
+            )
+        reactive = tuple(dict.fromkeys(
+            item.value[1:]
+            for item in tokens[index + 3:end]
+            if item.kind == "string" and item.value.startswith("$") and len(item.value) > 1
+        ))
+        wires.append(LwcWire(
+            adapter=adapter.value,
+            property_name=property_token.value,
+            line=tokens[index].line,
+            reactive_parameters=reactive,
+            is_method=is_method,
+        ))
+    return wires
+
+
+def extract_lwc_methods(source: str) -> set[str]:
+    """Extract conventional class method names for handler validation."""
+
+    tokens = _tokens(source)
+    methods: set[str] = set()
+    brace_depth = 0
+    allowed_predecessors = {"{", "}", ";", "async", "static", "get", "set", "api", ")", "*"}
+    for index, token in enumerate(tokens):
+        if token.value == "}":
+            brace_depth = max(0, brace_depth - 1)
+        if (
+            brace_depth == 1
+            and token.kind == "identifier"
+            and index + 1 < len(tokens)
+            and tokens[index + 1].value == "("
+            and (index == 0 or tokens[index - 1].value in allowed_predecessors)
+        ):
+            params_end = _matching_delimiter(tokens, index + 1)
+            if (
+                params_end is not None
+                and params_end + 1 < len(tokens)
+                and tokens[params_end + 1].value == "{"
+            ):
+                methods.add(token.value)
+        if token.value == "{":
+            brace_depth += 1
+    return methods
+
+
+def extract_lwc_calls(source: str) -> set[str]:
+    """Return identifiers used as direct function calls in JavaScript."""
+
+    tokens = _tokens(source)
+    return {
+        token.value
+        for index, token in enumerate(tokens[:-1])
+        if token.kind == "identifier" and tokens[index + 1].value == "("
+    }
+
+
+def extract_lwc_event_dispatches(source: str) -> list[LwcEventDispatch]:
+    """Extract direct dispatchEvent(new CustomEvent('name')) expressions."""
+
+    tokens = _tokens(source)
+    events: list[LwcEventDispatch] = []
+    seen: set[tuple[str, int]] = set()
+    for index in range(len(tokens) - 5):
+        if (
+            tokens[index].kind != "identifier"
+            or tokens[index].value != "dispatchEvent"
+            or tokens[index + 1].value != "("
+            or tokens[index + 2].value != "new"
+            or tokens[index + 3].value != "CustomEvent"
+            or tokens[index + 4].value != "("
+            or tokens[index + 5].kind != "string"
+        ):
+            continue
+        event_name = tokens[index + 5].value
+        identity = (event_name, tokens[index].line)
+        if event_name and identity not in seen:
+            seen.add(identity)
+            events.append(LwcEventDispatch(
+                name=event_name,
+                line=tokens[index].line,
+                evidence=f"dispatchEvent(new CustomEvent('{event_name}'))",
+            ))
+    return events

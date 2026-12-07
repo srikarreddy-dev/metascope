@@ -77,3 +77,112 @@ def test_scanner_does_not_guess_unresolved_child_component(tmp_path: Path):
 
     graph = scan_project(tmp_path)
     assert not any(edge.source == "lwc/parent" for edge in graph.edges)
+
+
+
+def test_scanner_traces_wire_data_apex_methods_and_dispatched_events(tmp_path: Path):
+    root = tmp_path / "force-app/main/default"
+    classes = root / "classes"
+    parent = root / "lwc/accountBrowser"
+    child = root / "lwc/resultList"
+    classes.mkdir(parents=True)
+    parent.mkdir(parents=True)
+    child.mkdir(parents=True)
+
+    (classes / "AccountController.cls").write_text(
+        """public with sharing class AccountController {
+    @AuraEnabled(cacheable=true)
+    public static List<Account> getAccounts(String searchKey) {
+        return new List<Account>();
+    }
+}
+""",
+        encoding="utf-8",
+    )
+    (parent / "accountBrowser.js").write_text(
+        """import { LightningElement, wire } from 'lwc';
+import { getRecord } from 'lightning/uiRecordApi';
+import getAccounts from '@salesforce/apex/AccountController.getAccounts';
+
+export default class AccountBrowser extends LightningElement {
+    recordId;
+    searchKey = 'Acme';
+
+    @wire(getRecord, { recordId: '$recordId', fields: [] })
+    record;
+
+    @wire(getAccounts, { searchKey: '$searchKey' })
+    wiredAccounts({ data, error }) {}
+
+    handleSelected(event) {}
+
+    search() {
+        getAccounts({ searchKey: this.searchKey });
+    }
+}
+""",
+        encoding="utf-8",
+    )
+    (parent / "accountBrowser.html").write_text(
+        "<template><c-result-list onselected={handleSelected}></c-result-list></template>",
+        encoding="utf-8",
+    )
+    (child / "resultList.js").write_text(
+        """import { LightningElement } from 'lwc';
+export default class ResultList extends LightningElement {
+    selectRecord() {
+        this.dispatchEvent(new CustomEvent('selected', {
+            detail: this.recordId
+        }));
+    }
+}
+""",
+        encoding="utf-8",
+    )
+    (child / "resultList.html").write_text(
+        "<template><span>Results</span></template>",
+        encoding="utf-8",
+    )
+
+    graph = scan_project(tmp_path)
+    method_nodes = [
+        node for node in graph.nodes.values()
+        if node.kind == "apex_method" and node.name == "AccountController.getAccounts"
+    ]
+    assert len(method_nodes) == 1
+    method_key = method_nodes[0].key
+
+    relations = {
+        (edge.source, edge.target, edge.relation)
+        for edge in graph.edges
+    }
+    assert (
+        "lwc-wire/accountBrowser.record",
+        "platform/lightning/uiRecordApi",
+        "wires_data_from",
+    ) in relations
+    assert (
+        "lwc-wire/accountBrowser.record",
+        "lwc-property/accountBrowser.recordId",
+        "depends_on_reactive_property",
+    ) in relations
+    assert (
+        "lwc-wire/accountBrowser.wiredAccounts",
+        method_key,
+        "wires_apex_method",
+    ) in relations
+    assert ("lwc/accountBrowser", method_key, "invokes_apex_method") in relations
+    assert (
+        "lwc/accountBrowser",
+        "lwc/resultList",
+        "handles_dispatched_event",
+    ) in relations
+
+    event_edges = [
+        edge for edge in graph.edges
+        if edge.source == "lwc/accountBrowser"
+        and edge.relation == "handles_dispatched_event"
+    ]
+    assert event_edges
+    assert "CustomEvent('selected')" in event_edges[0].evidence
+    assert all(edge.line and edge.evidence for edge in graph.edges)

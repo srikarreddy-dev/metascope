@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.0 — Reactive data and event intelligence
+
+- Extract default and aliased named static JavaScript import bindings.
+- Parse LWC `@wire` decorators and reactive `$property` configuration values.
+- Add graph nodes for wire declarations and reactive component properties.
+- Connect Lightning data adapter wires to platform modules.
+- Extract public/global static Apex methods annotated with `@AuraEnabled`.
+- Resolve unambiguous LWC Apex imports to method-level graph nodes.
+- Distinguish imperative Apex calls from wired Apex methods.
+- Correlate direct child CustomEvent dispatches with parent template handlers.
+- Validate conventional event-handler methods and flag unresolved bindings.
+- Add parser and end-to-end scanner regression tests.
+
 ## 0.4.0 — LWC template and component-contract intelligence
 
 - Discover local child components from `c-*` template tags.

@@ -6,7 +6,7 @@
 
 MetaScope scans a local Salesforce DX source tree, builds a metadata dependency graph, and estimates which artifacts may be affected by a proposed change. It is designed for developer workstations and CI pipelines; it does not require Salesforce credentials or connect to an org.
 
-> **Status:** Early alpha (v0.4.0). MetaScope combines conservative Apex lexical analysis, structured Flow XML extraction, static LWC JavaScript import analysis, and LWC template component-contract analysis. It is not a complete Apex/JavaScript/HTML compiler or deployment approval system. Every finding includes source evidence for human review.
+> **Status:** Early alpha (v0.5.0). MetaScope combines conservative Apex lexical analysis, structured Flow XML extraction, static LWC import and reactive-wire analysis, method-level Apex dependency resolution, and LWC template/event-contract analysis. It is not a complete Apex/JavaScript/HTML compiler or deployment approval system. Every finding includes source evidence for human review.
 
 ## Why this exists
 
@@ -26,6 +26,12 @@ Salesforce changes often cross boundaries between Apex, Flows, Lightning Web Com
 - Discover Lightning base components such as `lightning-button` as explicit external component nodes.
 - Extract child `@api` fields and getters/setters, then match parent template attributes to declared public properties.
 - Detect custom child-event bindings and event bindings on Lightning base components, retaining the opening-tag evidence and line number.
+- Extract LWC `@wire` declarations, resolve imported adapter aliases, and record reactive `$property` dependencies.
+- Represent each wire and reactive component property as an explicit graph node connected to its Lightning data adapter or Apex method.
+- Extract public/global static Apex methods annotated with `@AuraEnabled` and resolve unambiguous LWC Apex imports to method-level nodes.
+- Distinguish imperative Apex method calls from wired Apex data sources.
+- Correlate direct child `dispatchEvent(new CustomEvent('name'))` calls with matching parent `onname={handler}` bindings.
+- Validate conventional parent handler methods and flag unresolved custom or Lightning base-component event handlers.
 - Build a directed dependency graph with source path, relation type, line number, and evidence excerpt.
 - Trace direct and transitive dependents of changed metadata.
 - Suggest Apex test classes using dependency reachability and conventional test-class naming.
@@ -104,6 +110,8 @@ Salesforce DX source tree
           |          |
           |          +----> Apex / LWC / schema imports
           |          +----> @api public members
+          |          +----> @wire reactive parameters
+          |          +----> @AuraEnabled Apex methods
           |          +----> External platform modules
           |
           +----> LWC template analyzer
@@ -111,6 +119,7 @@ Salesforce DX source tree
                      +----> Child component relationships
                      +----> Public property bindings
                      +----> Custom and base-component events
+                     +----> Event dispatch / handler correlation
           |
           +----> Conservative metadata matching
           |
@@ -154,7 +163,10 @@ The project currently has no runtime dependencies. CI installs pytest and ruff a
 - [x] Unit tests and GitHub Actions CI
 - [x] LWC template child-component references and Lightning base-component usage
 - [x] LWC `@api` public-property matching and component event-binding extraction
-- [ ] JavaScript re-export analysis and event-dispatch validation
+- [x] LWC reactive `@wire` adapter and `$property` dependency extraction
+- [x] Method-level resolution for unambiguous `@AuraEnabled` Apex imports
+- [x] Static child CustomEvent dispatch and parent handler correlation
+- [ ] JavaScript re-export analysis and dynamic event-dispatch resolution
 - [ ] Full Apex parser and semantic symbol resolution
 - [ ] More complete Flow formula, dynamic reference, and invocable-action handling
 - [ ] Namespace-aware and package-aware symbol resolution
