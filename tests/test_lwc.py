@@ -1,4 +1,4 @@
-from metascope.lwc import extract_lwc_imports
+from metascope.lwc import extract_lwc_api_members, extract_lwc_imports
 
 
 def test_extracts_apex_component_and_platform_imports():
@@ -37,4 +37,23 @@ import 'c/registerStyles';
     imports = extract_lwc_imports(source)
     assert [item.specifier for item in imports] == [
         "lightning/uiRecordApi", "c/registerStyles"
+    ]
+
+
+def test_extracts_public_api_fields_and_accessors():
+    source = """import { api, LightningElement } from 'lwc';
+export default class InvoiceLine extends LightningElement {
+    @api recordId;
+    @api
+    get selectedRecord() { return this._selectedRecord; }
+    @api set selectedRecord(value) { this._selectedRecord = value; }
+    @track internalState;
+    // @api fakeFromComment;
+    const note = "@api fakeFromString";
+}
+"""
+    members = extract_lwc_api_members(source)
+    assert [(item.name, item.line) for item in members] == [
+        ("recordId", 3),
+        ("selectedRecord", 5),
     ]

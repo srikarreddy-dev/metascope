@@ -13,7 +13,8 @@ from pathlib import Path
 
 from .apex import tokenize_apex
 from .flow import extract_flow_references
-from .lwc import extract_lwc_imports
+from .lwc import extract_lwc_api_members, extract_lwc_imports
+from .lwc_template import extract_lwc_template_components
 from .models import DependencyEdge, DependencyGraph, MetadataNode
 
 _METADATA_SUFFIXES = {
@@ -112,6 +113,7 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
     graph = DependencyGraph()
     sources: dict[str, str] = {}
     lwc_javascript: dict[str, str] = {}
+    lwc_templates: dict[str, str] = {}
     names_to_keys: dict[str, set[str]] = defaultdict(set)
 
     for path in _candidate_files(root):
@@ -125,8 +127,11 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
         names_to_keys[name].add(key)
         try:
             file_text = path.read_text(encoding="utf-8", errors="replace")
-            if kind == "lwc" and path.name == f"{name}.js":
-                lwc_javascript[key] = file_text
+            if kind == "lwc":
+                if path.name == f"{name}.js":
+                    lwc_javascript[key] = file_text
+                elif path.name == f"{name}.html":
+                    lwc_templates[key] = file_text
             sources[key] = (
                 sources[key] + "\n" + file_text if key in sources else file_text
             )
@@ -136,6 +141,11 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
     alias_to_keys: dict[str, set[str]] = defaultdict(set)
     for name, keys in names_to_keys.items():
         alias_to_keys[name.rsplit(".", 1)[-1]].update(keys)
+
+    lwc_public_members = {
+        key: {member.name for member in extract_lwc_api_members(javascript)}
+        for key, javascript in lwc_javascript.items()
+    }
 
     for source_key, text in sources.items():
         source_node = graph.nodes[source_key]
@@ -178,6 +188,7 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
 
         if source_node.kind == "lwc":
             javascript = lwc_javascript.get(source_key, "")
+            template = lwc_templates.get(source_key, "")
             for reference in extract_lwc_imports(javascript):
                 specifier = reference.specifier
                 targets: set[str] = set()
@@ -204,7 +215,6 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
                     for target_key in targets:
                         if target_key == source_key:
                             continue
-                        target_node = graph.nodes[target_key]
                         graph.add_edge(DependencyEdge(
                             source=source_key,
                             target=target_key,
@@ -227,6 +237,77 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
                         evidence=_line_excerpt(javascript, reference.line),
                         line=reference.line,
                     ))
+
+            for component in extract_lwc_template_components(template):
+                if component.namespace == "c":
+                    target_key = f"lwc/{component.bundle_name}"
+                    if target_key not in graph.nodes:
+                        continue
+                    graph.add_edge(DependencyEdge(
+                        source=source_key,
+                        target=target_key,
+                        relation="references_component",
+                        evidence=component.evidence,
+                        line=component.line,
+                    ))
+                    child_public_members = lwc_public_members.get(target_key, set())
+                    for attribute_name, _ in component.attributes:
+                        if (
+                            attribute_name.startswith("on")
+                            and len(attribute_name) > 2
+                        ):
+                            continue
+                        if (
+                            attribute_name in {"key", "slot", "class", "style"}
+                            or attribute_name.startswith(
+                                ("data-", "aria-", "if:", "for:", "iterator:", "lwc:")
+                            )
+                        ):
+                            continue
+                        attribute_parts = attribute_name.split("-")
+                        property_name = attribute_parts[0] + "".join(
+                            part[:1].upper() + part[1:]
+                            for part in attribute_parts[1:]
+                        )
+                        if property_name in child_public_members:
+                            graph.add_edge(DependencyEdge(
+                                source=source_key,
+                                target=target_key,
+                                relation="passes_public_property",
+                                evidence=f"{component.evidence} [@api {property_name}]",
+                                line=component.line,
+                            ))
+                    event_relation = "handles_child_event"
+                else:
+                    target_key = f"platform-component/{component.tag}"
+                    graph.add_node(MetadataNode(
+                        key=target_key,
+                        name=component.tag,
+                        kind="platform_component",
+                        path=component.tag,
+                    ))
+                    graph.add_edge(DependencyEdge(
+                        source=source_key,
+                        target=target_key,
+                        relation="uses_platform_component",
+                        evidence=component.evidence,
+                        line=component.line,
+                    ))
+                    event_relation = "handles_platform_event"
+
+                for attribute_name, attribute_value in component.attributes:
+                    if (
+                        attribute_name.startswith("on")
+                        and len(attribute_name) > 2
+                        and attribute_value is not None
+                    ):
+                        graph.add_edge(DependencyEdge(
+                            source=source_key,
+                            target=target_key,
+                            relation=event_relation,
+                            evidence=f"{component.evidence} [{attribute_name}]",
+                            line=component.line,
+                        ))
             continue
 
         for target_name, target_keys in names_to_keys.items():

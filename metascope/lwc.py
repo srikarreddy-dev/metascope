@@ -15,6 +15,15 @@ class LwcImport:
     line: int
 
 
+
+@dataclass(frozen=True, slots=True)
+class LwcApiMember:
+    """A public @api class member and its declaration location."""
+
+    name: str
+    line: int
+
+
 @dataclass(frozen=True, slots=True)
 class _Token:
     value: str
@@ -135,3 +144,34 @@ def extract_lwc_imports(source: str) -> list[LwcImport]:
             seen.add(identity)
             imports.append(LwcImport(specifier, token.line))
     return imports
+
+
+
+def extract_lwc_api_members(source: str) -> list[LwcApiMember]:
+    """Extract names declared with the LWC @api decorator.
+
+    Supports public fields and decorated getters/setters. It deliberately
+    does not infer members from comments, strings, or undecorated declarations.
+    """
+
+    tokens = _tokens(source)
+    members: list[LwcApiMember] = []
+    seen: set[str] = set()
+    for index in range(len(tokens) - 2):
+        if (
+            tokens[index].value != "@"
+            or tokens[index + 1].kind != "identifier"
+            or tokens[index + 1].value != "api"
+        ):
+            continue
+        member_index = index + 2
+        if member_index < len(tokens) and tokens[member_index].value in {"get", "set"}:
+            member_index += 1
+        if member_index >= len(tokens):
+            continue
+        member = tokens[member_index]
+        if member.kind != "identifier" or member.value in seen:
+            continue
+        seen.add(member.value)
+        members.append(LwcApiMember(member.value, member.line))
+    return members
