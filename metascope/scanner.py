@@ -1,17 +1,18 @@
-"""Salesforce DX source discovery and conservative reference extraction.
+"""Salesforce DX source discovery and dependency reference extraction.
 
-MetaScope deliberately works offline. The first release recognizes common DX
-metadata layouts and extracts name-based references. It does not claim to be a
-complete Apex parser; findings include source evidence so developers can review
-possible false positives before acting on a report.
+Apex references are extracted from lexical code identifiers (excluding
+comments and quoted strings), Flow references from recognized XML structures,
+and other metadata references conservatively by name. Findings include source
+evidence for human review.
 """
-
 from __future__ import annotations
 
 import re
 from collections import defaultdict
 from pathlib import Path
 
+from .apex import tokenize_apex
+from .flow import extract_flow_references
 from .models import DependencyEdge, DependencyGraph, MetadataNode
 
 _METADATA_SUFFIXES = {
@@ -34,18 +35,14 @@ def _metadata_identity(path: Path, relative: Path) -> tuple[str, str] | None:
         if filename.endswith(suffix):
             name = filename[: -len(suffix)]
             if kind == "custom_field" and len(rel_parts) >= 4:
-                # The field name is the file stem; its parent object remains useful context.
                 name = f"{rel_parts[-3]}.{name}"
             return name, kind
-
-    # A Lightning Web Component is a folder containing one or more component files.
     if "lwc" in rel_parts:
         index = rel_parts.index("lwc")
         if len(rel_parts) > index + 1 and path.suffix.lower() in {".js", ".html", ".css"}:
             component = rel_parts[index + 1]
             if path.name in {f"{component}.js", f"{component}.html", f"{component}.css"}:
                 return component, "lwc"
-
     return None
 
 
@@ -63,14 +60,9 @@ def _candidate_files(root: Path) -> list[Path]:
 
 
 def _evidence_for(text: str, name: str) -> tuple[int, str] | None:
-    """Return the first line containing a token-boundary match for ``name``."""
-
-    # Salesforce names may contain namespace and custom suffix separators.
-    escaped = re.escape(name)
-    pattern = re.compile(rf"(?<![A-Za-z0-9_$]){escaped}(?![A-Za-z0-9_$])")
+    pattern = re.compile(rf"(?<![A-Za-z0-9_$]){re.escape(name)}(?![A-Za-z0-9_$])")
     for line_number, line in enumerate(text.splitlines(), start=1):
-        match = pattern.search(line)
-        if match:
+        if pattern.search(line):
             excerpt = line.strip()
             if len(excerpt) > 180:
                 excerpt = excerpt[:177] + "..."
@@ -90,14 +82,28 @@ def _relation(source_kind: str, target_kind: str) -> str:
     return "references_metadata"
 
 
+def _resolve_targets(
+    name: str,
+    names_to_keys: dict[str, set[str]],
+    alias_to_keys: dict[str, set[str]],
+) -> set[str]:
+    exact = names_to_keys.get(name)
+    if exact:
+        return exact
+    aliases = alias_to_keys.get(name.rsplit(".", 1)[-1], set())
+    return aliases if len(aliases) == 1 else set()
+
+
+def _line_excerpt(text: str, line_number: int) -> str:
+    lines = text.splitlines()
+    if 1 <= line_number <= len(lines):
+        excerpt = lines[line_number - 1].strip()
+        return excerpt if len(excerpt) <= 180 else excerpt[:177] + "..."
+    return ""
+
+
 def scan_project(project_dir: str | Path) -> DependencyGraph:
-    """Scan a Salesforce DX source tree and construct a name-based dependency graph.
-
-    Supported examples include ``classes/*.cls``, ``triggers/*.trigger``,
-    ``flows/*.flow-meta.xml``, ``objects/*/*.object-meta.xml``,
-    ``objects/*/fields/*.field-meta.xml`` and ``lwc/<name>/<name>.js``.
-    """
-
+    """Scan a Salesforce DX source tree and construct a dependency graph."""
     root = Path(project_dir).expanduser().resolve()
     if not root.exists() or not root.is_dir():
         raise NotADirectoryError(f"Salesforce project directory does not exist: {root}")
@@ -113,30 +119,67 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
             continue
         name, kind = identity
         key = f"lwc/{name}" if kind == "lwc" else relative.as_posix()
-        node = MetadataNode(key=key, name=name, kind=kind, path=key)
-        graph.add_node(node)
+        graph.add_node(MetadataNode(key=key, name=name, kind=kind, path=key))
         names_to_keys[name].add(key)
         try:
             file_text = path.read_text(encoding="utf-8", errors="replace")
-            # Treat a Lightning Web Component as one logical node while retaining
-            # references found across its JS, HTML, and CSS source files.
-            sources[key] = sources.get(key, "") + "\n" + file_text
+            sources[key] = (
+                sources[key] + "\n" + file_text if key in sources else file_text
+            )
         except OSError:
             continue
 
-    # Index simple names as aliases only when they are unambiguous.
     alias_to_keys: dict[str, set[str]] = defaultdict(set)
     for name, keys in names_to_keys.items():
         alias_to_keys[name.rsplit(".", 1)[-1]].update(keys)
 
     for source_key, text in sources.items():
         source_node = graph.nodes[source_key]
+
+        if source_node.kind in {"apex_class", "apex_trigger"}:
+            seen: set[str] = set()
+            for token in tokenize_apex(text):
+                for target_key in _resolve_targets(token.value, names_to_keys, alias_to_keys):
+                    if target_key == source_key or target_key in seen:
+                        continue
+                    target_node = graph.nodes[target_key]
+                    graph.add_edge(DependencyEdge(
+                        source=source_key,
+                        target=target_key,
+                        relation=_relation(source_node.kind, target_node.kind),
+                        evidence=_line_excerpt(text, token.line),
+                        line=token.line,
+                    ))
+                    seen.add(target_key)
+            continue
+
+        if source_node.kind == "flow":
+            seen_flow: set[tuple[str, str]] = set()
+            for reference in extract_flow_references(text):
+                for target_key in _resolve_targets(
+                    reference.name, names_to_keys, alias_to_keys
+                ):
+                    identity = (target_key, reference.relation)
+                    if target_key == source_key or identity in seen_flow:
+                        continue
+                    graph.add_edge(DependencyEdge(
+                        source=source_key,
+                        target=target_key,
+                        relation=reference.relation,
+                        evidence=reference.evidence,
+                        line=reference.line,
+                    ))
+                    seen_flow.add(identity)
+            continue
+
         for target_name, target_keys in names_to_keys.items():
-            candidates = target_keys
             evidence = _evidence_for(text, target_name)
-            if evidence is None and len(alias_to_keys[target_name.rsplit(".", 1)[-1]]) == 1:
-                evidence = _evidence_for(text, target_name.rsplit(".", 1)[-1])
-                candidates = alias_to_keys[target_name.rsplit(".", 1)[-1]]
+            candidates = target_keys
+            if evidence is None:
+                alias = target_name.rsplit(".", 1)[-1]
+                if len(alias_to_keys[alias]) == 1:
+                    evidence = _evidence_for(text, alias)
+                    candidates = alias_to_keys[alias]
             if evidence is None:
                 continue
             line_number, excerpt = evidence
@@ -151,5 +194,4 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
                     evidence=excerpt,
                     line=line_number,
                 ))
-
     return graph
