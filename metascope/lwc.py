@@ -253,9 +253,12 @@ def extract_lwc_import_bindings(source: str) -> list[LwcImportBinding]:
         if not clause:
             continue
 
-        if clause[0].kind == "identifier" and clause[0].value not in {"type"}:
-            if len(clause) == 1 or clause[1].value == ",":
-                bindings.append(LwcImportBinding(
+        if (
+            clause[0].kind == "identifier"
+            and clause[0].value != "type"
+            and (len(clause) == 1 or clause[1].value == ",")
+        ):
+            bindings.append(LwcImportBinding(
                     local_name=clause[0].value,
                     imported_name="default",
                     specifier=specifier,
@@ -266,9 +269,12 @@ def extract_lwc_import_bindings(source: str) -> list[LwcImportBinding]:
             (offset for offset, item in enumerate(clause) if item.value == "*"),
             None,
         )
-        if star_index is not None and star_index + 2 < len(clause):
-            if clause[star_index + 1].value == "as":
-                bindings.append(LwcImportBinding(
+        if (
+            star_index is not None
+            and star_index + 2 < len(clause)
+            and clause[star_index + 1].value == "as"
+        ):
+            bindings.append(LwcImportBinding(
                     local_name=clause[star_index + 2].value,
                     imported_name="*",
                     specifier=specifier,
