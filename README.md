@@ -6,7 +6,7 @@
 
 MetaScope scans a local Salesforce DX source tree, builds a metadata dependency graph, and estimates which artifacts may be affected by a proposed change. It is designed for developer workstations and CI pipelines; it does not require Salesforce credentials or connect to an org.
 
-> **Status:** Early alpha (v0.3.0). Apex references are extracted lexically, Flow references from recognized XML structures, and static LWC JavaScript imports from a documented ES module subset. This is not a complete Apex or JavaScript parser, semantic compiler, or deployment approval system. Every finding includes source evidence for human review.
+> **Status:** Early alpha (v0.4.0). MetaScope combines conservative Apex lexical analysis, structured Flow XML extraction, static LWC JavaScript import analysis, and LWC template component-contract analysis. It is not a complete Apex/JavaScript/HTML compiler or deployment approval system. Every finding includes source evidence for human review.
 
 ## Why this exists
 
@@ -22,6 +22,10 @@ Salesforce changes often cross boundaries between Apex, Flows, Lightning Web Com
 - Resolve `@salesforce/apex/Controller.method` imports to discovered Apex classes and `c/componentName` imports to LWC bundles.
 - Resolve supported `@salesforce/schema/Object.Field` imports to both object and field metadata.
 - Represent unresolved platform imports (such as `lightning/uiRecordApi`) as explicit external dependency nodes.
+- Discover local child components from `c-*` template tags and resolve kebab-case tags to camelCase Salesforce DX bundle names.
+- Discover Lightning base components such as `lightning-button` as explicit external component nodes.
+- Extract child `@api` fields and getters/setters, then match parent template attributes to declared public properties.
+- Detect custom child-event bindings and event bindings on Lightning base components, retaining the opening-tag evidence and line number.
 - Build a directed dependency graph with source path, relation type, line number, and evidence excerpt.
 - Trace direct and transitive dependents of changed metadata.
 - Suggest Apex test classes using dependency reachability and conventional test-class naming.
@@ -79,6 +83,7 @@ Scanned 42 metadata artifacts; found 67 dependencies.
 - flow: 4
 - lwc: 3
 - platform_module: 8
+- platform_component: 4
 ~~~
 
 The numbers above are illustrative, not measured benchmark results.
@@ -95,12 +100,17 @@ Salesforce DX source tree
           |
           +----> Flow XML extractor (actions/data/subflows)
           |
-          +----> LWC static import lexer
+          +----> LWC JavaScript analyzer
           |          |
-          |          +----> Apex class imports
-          |          +----> LWC bundle imports
-          |          +----> Salesforce schema imports
+          |          +----> Apex / LWC / schema imports
+          |          +----> @api public members
           |          +----> External platform modules
+          |
+          +----> LWC template analyzer
+                     |
+                     +----> Child component relationships
+                     +----> Public property bindings
+                     +----> Custom and base-component events
           |
           +----> Conservative metadata matching
           |
@@ -142,7 +152,9 @@ The project currently has no runtime dependencies. CI installs pytest and ruff a
 - [x] Explicit graph nodes for imported platform modules
 - [x] JSON and Markdown reports
 - [x] Unit tests and GitHub Actions CI
-- [ ] LWC template markup references and JavaScript re-export analysis
+- [x] LWC template child-component references and Lightning base-component usage
+- [x] LWC `@api` public-property matching and component event-binding extraction
+- [ ] JavaScript re-export analysis and event-dispatch validation
 - [ ] Full Apex parser and semantic symbol resolution
 - [ ] More complete Flow formula, dynamic reference, and invocable-action handling
 - [ ] Namespace-aware and package-aware symbol resolution
