@@ -12,6 +12,7 @@
 - scanner.py discovers supported metadata files, builds the symbol index, and dispatches source files to specialized extractors.
 - apex.py tokenizes Apex identifiers while excluding comments and quoted strings; it is a lexer, not a full grammar or semantic compiler.
 - flow.py parses Flow XML and extracts recognized Apex actions, subflows, record objects, and field references.
+- lwc.py tokenizes a conservative JavaScript subset and extracts static ES module imports with source line numbers.
 - models.py defines metadata nodes, dependency edges, the graph, and impact report.
 - analyzer.py follows reverse dependency edges to find consumers of changed artifacts.
 - report.py formats Markdown impact reports.
@@ -31,6 +32,19 @@ The Flow extractor uses XML structure rather than scanning arbitrary text. It re
 
 Malformed XML returns no Flow references rather than falling back to unstructured guesses. Dynamic formulas, resource expressions, external actions, and unsupported Flow metadata elements may not be resolved.
 
+### Lightning Web Components
+
+The LWC extractor reads the bundle's JavaScript entry file and recognizes static ES module imports. It skips line/block comments, quoted strings, and dynamic `import(...)` calls. Import declarations can be multiline or side-effect-only. Each emitted import retains the line of its declaration.
+
+The scanner resolves supported specifiers as follows:
+
+- `@salesforce/apex/Controller.method` creates an `invokes_apex` edge to the discovered Apex controller class. The method suffix is retained in the source evidence; method overloads and method-level symbols are not modeled.
+- `c/componentName` creates a `references_component` edge to a discovered LWC bundle.
+- `@salesforce/schema/Object.Field` creates data-model edges to the discovered object and, when present, the qualified field.
+- Other static imports are represented as `platform_module` nodes with `imports_platform_module` edges. This makes platform dependencies visible without pretending they are local source files.
+
+The JavaScript tokenizer is intentionally not a full ECMAScript parser. Dynamic imports, re-exports, template-markup references, imports hidden in unsupported syntax, and namespace/package-aware resolution are not claimed. An unresolved Apex or component import is not guessed into a dependency. The implementation analyzes the conventional bundle entry file named after the LWC bundle.
+
 ## Graph direction
 
 An edge A -> B means artifact A references or consumes artifact B. For example, an Apex class that queries Invoice__c has an edge from the class to the custom object. When Invoice__c changes, impact traversal follows reverse edges to discover classes and other consumers.
@@ -44,7 +58,8 @@ The initial risk label is a transparent heuristic based on the number of direct 
 - Lexical identifier matches are conservative evidence, not full Apex semantic resolution.
 - Dynamic SOQL assembled inside strings is ignored; reflection-like patterns, namespace/package boundaries, and complex type resolution are not fully modeled.
 - Flow extraction covers a documented subset of XML elements and may miss formula-driven or dynamically referenced metadata.
-- LWC imports and wire adapters still use the generic name-based extractor.
+- LWC analysis currently covers static JavaScript imports, not HTML template references, re-exports, or dynamic imports.
+- JavaScript and Apex method/overload semantics are not fully modeled; import edges identify the referenced Apex class, not the exact resolved method.
 - Test recommendations use graph reachability plus class-name conventions; they do not claim code coverage or prove that a test exercises a changed path.
 - Only common Salesforce DX file layouts are recognized.
 
