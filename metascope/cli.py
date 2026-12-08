@@ -12,7 +12,7 @@ from .report import (
     impact_markdown,
     impact_sarif,
     readiness_json,
-    test_plan_markdown,
+    render_test_plan_markdown,
 )
 from .scanner import scan_project
 
@@ -95,7 +95,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.format == "sarif":
             output = impact_sarif(report, graph)
         elif args.format == "test-plan":
-            output = test_plan_markdown(report)
+            output = render_test_plan_markdown(report)
         elif args.format == "readiness-json":
             output = readiness_json(report)
         else:

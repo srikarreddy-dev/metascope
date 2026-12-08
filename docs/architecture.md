@@ -18,7 +18,7 @@
 - analyzer.py follows reverse dependency edges to find consumers, records shortest paths, and ranks graph-reachable Apex test classes.
 - models.py also defines test recommendations and a conservative deployment-readiness checklist.
 - report.py formats Markdown reports and SARIF 2.1.0 findings.
-- cli.py provides scan and impact commands, baseline graph merging, and Markdown/JSON/SARIF output.
+- cli.py provides scan and impact commands, baseline graph merging, and Markdown/JSON/SARIF/test-plan/readiness output.
 
 ## Extraction strategy
 
@@ -152,7 +152,7 @@ The supplied GitHub Actions example compares file inventories and SHA-256 conten
 
 ### Explainable risk score
 
-The risk score is a heuristic from 0 to 100, not a probability. Direct dependents contribute 5 points each (capped at 40), transitive dependents contribute 2 points each (capped at 25), an affected graph with no conventionally named Apex test class adds 15 points, and each analysis containing unmapped changed paths adds 20 points. The score is capped at 100. Labels are low (0–19), moderate (20–44), high (45–69), and critical (70–100). If no changed path maps to scanned metadata, the risk is unknown and no numeric score is reported. The test factor now uses graph-reachable test candidates detected by source annotations when available, with a naming fallback for older or manually assembled graph data. It does not measure test coverage, assertion quality, or behavioral relevance.
+The risk score is a heuristic from 0 to 100, not a probability. Direct dependents contribute 5 points each (capped at 40), transitive dependents contribute 2 points each (capped at 25), an affected graph with no graph-reachable Apex test class adds 15 points, and each analysis containing unmapped changed paths adds 20 points. The score is capped at 100. Labels are low (0–19), moderate (20–44), high (45–69), and critical (70–100). If no changed path maps to scanned metadata, the risk is unknown and no numeric score is reported. The test factor now uses graph-reachable test candidates detected by source annotations when available, with a naming fallback for older or manually assembled graph data. It does not measure test coverage, assertion quality, or behavioral relevance.
 
 ### SARIF output
 

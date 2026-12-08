@@ -21,6 +21,7 @@ def _test_lines(report: ImpactReport) -> list[str]:
             f"- **{item.name}** — {item.confidence} confidence, "
             f"{item.relationship} dependency, {item.distance} edge(s)"
         )
+        lines.append(f"  - Source: {item.path}")
         lines.append(
             "  - Dependency path: "
             + " -> ".join(f"{chr(96)}{name}{chr(96)}" for name in item.dependency_path)
@@ -94,7 +95,7 @@ def impact_markdown(report: ImpactReport, graph: DependencyGraph) -> str:
     return "\n".join(lines)
 
 
-def test_plan_markdown(report: ImpactReport) -> str:
+def render_test_plan_markdown(report: ImpactReport) -> str:
     """Render the selected tests and the graph evidence behind each selection."""
 
     lines = [

@@ -11,8 +11,6 @@
 - Explicitly keep deployment approval false because MetaScope does not execute Salesforce tests or validate against a target org.
 - Expand Apex lexer, scanner, analyzer, report, and CLI regression coverage.
 
-# Changelog
-
 ## 0.6.0 — Enterprise CI and deployment intelligence
 
 - Add SARIF 2.1.0 output for direct and transitive dependency findings.

@@ -109,7 +109,7 @@ private class AccountServiceSpec {
     ) == 0
     plan_content = test_plan.read_text(encoding="utf-8")
     assert "AccountServiceSpec" in plan_content
-    assert "AccountServiceSpec -> AccountService -> Account__c" in plan_content
+    assert "AccountServiceSpec` -> `AccountService` -> `Account__c" in plan_content
 
     readiness_file = tmp_path / "readiness.json"
     assert main(
