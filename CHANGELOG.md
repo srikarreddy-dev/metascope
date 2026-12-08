@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0 — First stable portfolio release
+
+- Stabilize documented CLI commands and report formats; add user guide, reproducible demo and security policy.
+- Store BFS predecessor links rather than copying every path, and index edge evidence for test recommendations.
+- Preserve absolute and parent-relative path distinctions; normalize Windows separators.
+- Reject duplicate LWC bundle directories and ignore symlinked namespace configuration.
+- Harden the example CI workflow and build versioned distributions and benchmark evidence for the GitHub release after CI passes.
+- Independent real-world evaluation and live Salesforce validation remain outside the release scope.
+
 ## 0.9.0 — Benchmarking and release hardening
 
 - Add reproducible synthetic fixture generation with a hand-specified dependency oracle, precision/recall/F1 and test-selection evaluation.

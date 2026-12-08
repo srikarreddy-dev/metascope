@@ -6,7 +6,16 @@
 
 MetaScope scans a local Salesforce DX source tree, builds a metadata dependency graph, and estimates which artifacts may be affected by a proposed change. It is designed for developer workstations and CI pipelines; it does not require Salesforce credentials or connect to an org.
 
-> **Status:** Beta (v0.9.0). MetaScope combines conservative Apex lexical analysis, structured Flow XML extraction, static LWC import and reactive-wire analysis, method-level Apex dependency resolution, LWC template/event-contract analysis, graph-explained Apex test selection, and a static deployment-readiness checklist. It is not a complete Apex/JavaScript/HTML compiler or deployment approval system. It never executes Apex tests or approves a deployment.
+> **Status:** v1.0.0 — first stable portfolio release. MetaScope combines conservative Apex lexical analysis, structured Flow XML extraction, static LWC import and reactive-wire analysis, method-level Apex dependency resolution, LWC template/event-contract analysis, graph-explained Apex test selection, and a static deployment-readiness checklist. It is not a complete Apex/JavaScript/HTML compiler or deployment approval system. It never executes Apex tests or approves a deployment.
+
+## Start here
+
+- [User guide](docs/user-guide.md) — installation, reports, troubleshooting and supported scope.
+- [Walkthrough](docs/demo.md) — run the bundled sample and reproduce its impact report.
+- [Benchmark methodology](docs/benchmarking.md) — measured synthetic accuracy and performance.
+- [Architecture](docs/architecture.md) and [security policy](SECURITY.md).
+
+This release stabilizes the documented offline CLI, not Salesforce deployment safety. It has not been evaluated against an independent real-world corpus or a live org.
 
 ## Why this exists
 
@@ -107,7 +116,7 @@ The baseline graph is merged with the current graph. This preserves deleted meta
 
 A copyable pull-request workflow is provided at [examples/github-actions/metascope-impact.yml](examples/github-actions/metascope-impact.yml). Copy it into your Salesforce repository at `.github/workflows/metascope-impact.yml`. It checks out the pull-request head and base snapshots, detects changed supported Salesforce metadata files, runs MetaScope against both snapshots, and uploads SARIF findings to GitHub code scanning.
 
-The example checks out MetaScope from its `main` branch. For a production workflow, pin that checkout to a reviewed release tag or commit SHA. The workflow needs the `contents: read`, `pull-requests: read`, and `security-events: write` permissions. It saves SARIF as a workflow artifact for all pull requests; GitHub code-scanning upload is enabled for same-repository pull requests because fork workflows generally receive a read-only token. Code scanning availability also depends on the repository's GitHub plan and settings.
+The example checks out MetaScope at tag `v1.0.0`. For stronger supply-chain reproducibility, pin to the reviewed release commit SHA. The workflow needs the `contents: read`, `pull-requests: read`, and `security-events: write` permissions. It saves SARIF as a workflow artifact for all pull requests; GitHub code-scanning upload is enabled for same-repository pull requests because fork workflows generally receive a read-only token. Code scanning availability also depends on the repository's GitHub plan and settings.
 
 ## Example output
 
@@ -230,7 +239,7 @@ The test plan is a recommendation, not a claim of coverage. The readiness checkl
 
 ## Security and privacy
 
-MetaScope reads local source files and writes reports only where requested. It does not upload source code, use credentials, or make network requests. Review the source and run it in an environment appropriate for your organization's code policies.
+The local CLI reads source files and writes reports only where requested; it does not upload source code, use credentials, or make network requests. Reports can contain source excerpts. The optional GitHub workflow uploads SARIF to GitHub, so review repository access and retention before using it with confidential code. Review the source and run it in an environment appropriate for your organization's code policies.
 
 ## Contributing
 

@@ -7,6 +7,7 @@ from collections import defaultdict, deque
 from pathlib import Path, PurePosixPath
 
 from .models import (
+    DependencyEdge,
     DependencyGraph,
     DeploymentReadiness,
     ImpactReport,
@@ -140,10 +141,19 @@ def _risk_assessment(
 
 def _recommend_tests(
     graph: DependencyGraph,
-    paths_from_changed: dict[str, tuple[str, ...]],
+    predecessor: dict[str, str | None],
     reportable: set[str],
 ) -> tuple[TestRecommendation, ...]:
     """Rank reachable Apex tests and retain the shortest dependency explanation."""
+
+    best_edges: dict[tuple[str, str], DependencyEdge] = {}
+    for edge in graph.edges:
+        pair = (edge.source, edge.target)
+        previous = best_edges.get(pair)
+        if previous is None or (edge.relation, edge.line or 0, edge.evidence) < (
+            previous.relation, previous.line or 0, previous.evidence
+        ):
+            best_edges[pair] = edge
 
     recommendations: list[TestRecommendation] = []
     for key in reportable:
@@ -155,23 +165,19 @@ def _recommend_tests(
         if not annotation_detected and not _name_suggests_test(node.name):
             continue
 
-        changed_to_test = paths_from_changed[key]
-        test_to_changed = tuple(reversed(changed_to_test))
+        path = [key]
+        parent = predecessor[key]
+        while parent is not None:
+            path.append(parent)
+            parent = predecessor[parent]
+        test_to_changed = tuple(path)
         dependency_path = tuple(graph.nodes[item].name for item in test_to_changed)
         evidence: list[str] = []
         for index in range(len(test_to_changed) - 1):
             consumer = test_to_changed[index]
             dependency = test_to_changed[index + 1]
-            matching_edges = sorted(
-                (
-                    edge
-                    for edge in graph.edges
-                    if edge.source == consumer and edge.target == dependency
-                ),
-                key=lambda edge: (edge.relation, edge.line or 0, edge.evidence),
-            )
-            if matching_edges:
-                edge = matching_edges[0]
+            edge = best_edges.get((consumer, dependency))
+            if edge is not None:
                 location = f"line {edge.line}" if edge.line is not None else "line unavailable"
                 evidence.append(
                     f"{edge.relation} ({location}): {edge.evidence}"
@@ -328,19 +334,19 @@ def analyze_impact(graph: DependencyGraph, changed_paths: list[str]) -> ImpactRe
             unknown.append(raw_path)
 
     changed_keys = sorted(set(changed_keys))
-    paths_from_changed: dict[str, tuple[str, ...]] = {
-        key: (key,) for key in changed_keys
-    }
+    predecessor: dict[str, str | None] = dict.fromkeys(changed_keys)
+    distances = dict.fromkeys(changed_keys, 0)
     queue: deque[str] = deque(changed_keys)
     while queue:
         current = queue.popleft()
         for dependent in sorted(reverse.get(current, set())):
-            if dependent not in paths_from_changed:
-                paths_from_changed[dependent] = paths_from_changed[current] + (dependent,)
+            if dependent not in predecessor:
+                predecessor[dependent] = current
+                distances[dependent] = distances[current] + 1
                 queue.append(dependent)
 
     changed_set = set(changed_keys)
-    all_graph_dependents = set(paths_from_changed) - changed_set
+    all_graph_dependents = set(predecessor) - changed_set
     reportable = {
         key
         for key in all_graph_dependents
@@ -349,11 +355,11 @@ def analyze_impact(graph: DependencyGraph, changed_paths: list[str]) -> ImpactRe
     direct = {
         key
         for key in reportable
-        if len(paths_from_changed[key]) == 2
+        if distances[key] == 1
     }
     transitive = reportable - direct
 
-    recommendations = _recommend_tests(graph, paths_from_changed, reportable)
+    recommendations = _recommend_tests(graph, predecessor, reportable)
     tests = tuple(sorted(item.test_key for item in recommendations))
 
     if not changed_keys:

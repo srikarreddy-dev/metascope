@@ -104,7 +104,7 @@ def main(argv: list[str] | None = None) -> int:
             output = impact_markdown(report, graph)
         _write_output(output, args.output)
         return 0 if report.risk != "unknown" else 2
-    except (OSError, UnicodeError, NotADirectoryError) as error:
+    except (OSError, ValueError) as error:
         print(f"metascope: {error}", file=sys.stderr)
         return 2
 
