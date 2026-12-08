@@ -2,7 +2,12 @@ import json
 
 from metascope.analyzer import analyze_impact
 from metascope.models import DependencyEdge, DependencyGraph, MetadataNode
-from metascope.report import impact_markdown, impact_sarif, readiness_json, render_test_plan_markdown
+from metascope.report import (
+    impact_markdown,
+    impact_sarif,
+    readiness_json,
+    render_test_plan_markdown,
+)
 
 
 def _graph():
