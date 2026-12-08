@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "metascope-sf"
-version = "0.9.0"
+version = "1.0.0"
 description = "Offline Salesforce DX impact analysis, evidence-based Apex test selection, and deployment readiness reports"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -12,7 +12,7 @@ license = { text = "MIT" }
 authors = [{ name = "Srikar Reddy Kommula" }]
 keywords = ["salesforce", "metadata", "static-analysis", "developer-tools", "impact-analysis"]
 classifiers = [
-  "Development Status :: 4 - Beta",
+  "Development Status :: 5 - Production/Stable",
   "Environment :: Console",
   "Intended Audience :: Developers",
   "License :: OSI Approved :: MIT License",

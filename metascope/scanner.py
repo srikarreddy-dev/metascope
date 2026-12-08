@@ -105,8 +105,13 @@ def _relation(source_kind: str, target_kind: str) -> str:
 
 def _project_namespace(root: Path) -> str:
     """Read the explicitly declared local DX namespace, if present."""
+    config_path = root / "sfdx-project.json"
     try:
-        config = json.loads((root / "sfdx-project.json").read_text(encoding="utf-8"))
+        if config_path.is_symlink() or not config_path.is_file():
+            return ""
+        if config_path.stat().st_size > 2_000_000:
+            return ""
+        config = json.loads(config_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return ""
     value = config.get("namespace") if isinstance(config, dict) else None
@@ -141,6 +146,7 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
     sources: dict[str, str] = {}
     lwc_javascript: dict[str, str] = {}
     lwc_templates: dict[str, str] = {}
+    lwc_bundle_dirs: dict[str, Path] = {}
     names_to_keys: dict[str, set[str]] = defaultdict(set)
 
     for path in _candidate_files(root):
@@ -150,6 +156,10 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
             continue
         name, kind = identity
         key = f"lwc/{name}" if kind == "lwc" else relative.as_posix()
+        if kind == "lwc":
+            previous = lwc_bundle_dirs.setdefault(key, relative.parent)
+            if previous != relative.parent:
+                raise ValueError(f"Duplicate LWC bundle {name}: {previous} and {relative.parent}")
         node_path = (
             (relative.parent / f"{name}.js").as_posix()
             if kind == "lwc"

@@ -19,6 +19,7 @@ jobs:
         with:
           repository: ${{ github.event.pull_request.head.repo.full_name }}
           ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
           path: source
 
       - name: Check out pull-request base
@@ -26,13 +27,15 @@ jobs:
         with:
           repository: ${{ github.repository }}
           ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
           path: base-source
 
       - name: Check out MetaScope
         uses: actions/checkout@v4
         with:
           repository: srikarreddy-dev/metascope
-          ref: main
+          ref: v1.0.0
+          persist-credentials: false
           path: metascope-tool
 
       - name: Set up Python
@@ -84,12 +87,12 @@ jobs:
           def inventory(root: Path) -> dict[str, str]:
               result = {}
               for path in root.rglob("*"):
-                  if not path.is_file():
+                  if path.is_symlink() or not path.is_file():
                       continue
                   relative = path.relative_to(root).as_posix()
                   if any(part in IGNORED for part in PurePosixPath(relative).parts):
                       continue
-                  if is_supported_metadata(relative):
+                  if is_supported_metadata(relative) and path.stat().st_size <= 2_000_000:
                       result[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
               return result
 

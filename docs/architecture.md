@@ -177,7 +177,7 @@ The risk label and 0–100 score use the documented direct-dependency, transitiv
 - Lexical identifier matches are conservative evidence, not full Apex semantic resolution.
 - Dynamic SOQL assembled inside strings is ignored; reflection-like patterns, namespace/package boundaries, and complex type resolution are not fully modeled.
 - Flow extraction covers a documented subset of XML elements and may miss formula-driven or dynamically referenced metadata.
-- LWC analysis covers static imports, local child-component tags, matching declared `@api` properties, imported `@wire` adapters, reactive `$property` references, direct Apex method calls/wires, and a subset of template event dispatches; it does not analyze re-exports, dynamic imports, slots, template control-flow semantics, or general JavaScript dataflow.
+- LWC analysis covers static imports, local child-component tags, matching declared `@api` properties, imported `@wire` adapters, reactive `$property` references, direct Apex method calls/wires, and a subset of template event dispatches; it supports static re-exports but does not analyze dynamic imports, slots, template control-flow semantics, or general JavaScript dataflow.
 - JavaScript and Apex method/overload semantics are not fully modeled; import edges identify the referenced Apex class, not the exact resolved method.
 - Template event edges record declared `on*` bindings; custom-event correlation is limited to direct statically named CustomEvent dispatches and conventional class methods. Lightning base-component event emission is not validated.
 - Apex method-level edges resolve only the supported public/global static `@AuraEnabled` declaration subset; overloaded signatures and namespace/package ambiguity are not fully modeled.
@@ -185,7 +185,7 @@ The risk label and 0–100 score use the documented direct-dependency, transitiv
 - Deployment readiness is a static checklist only. Apex test execution and target-org validation are never inferred or marked complete by MetaScope.
 - Baseline/current graph union can over-report dependencies removed by a change; it favors recall over precision and is not a deployment API diff.
 - SARIF findings are static review signals. A low score or no-dependents result is not proof that a deployment is safe.
-- Only common Salesforce DX file layouts are recognized.
+- Only common Salesforce DX file layouts are recognized. Duplicate LWC bundle names across directories are rejected instead of silently merging sources; analyze separate package roots individually. Unreadable and oversized files and symlinks may be skipped.
 
 ## Validation approach
 

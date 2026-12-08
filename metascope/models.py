@@ -121,4 +121,4 @@ class ImpactReport:
 def normalize_project_path(path: str | Path) -> str:
     """Normalize user paths for comparison with repository-relative paths."""
 
-    return Path(path).as_posix().lstrip("./")
+    return Path(str(path).replace("\\", "/")).as_posix()
