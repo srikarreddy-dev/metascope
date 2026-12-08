@@ -71,7 +71,8 @@ jobs:
           python -m twine check dist/*
           python -m pip install --no-deps dist/*.whl
           python -m metascope.benchmark --sizes 1 10 50 --repeats 3 --check --output benchmark.json
-          sha256sum dist/* benchmark.json > SHA256SUMS.txt
+          (cd dist && sha256sum *) > SHA256SUMS.txt
+          sha256sum benchmark.json >> SHA256SUMS.txt
       - name: Publish GitHub release once
         env:
           GH_TOKEN: ${{ github.token }}
@@ -82,5 +83,5 @@ jobs:
             echo "v1.0.0 already exists; not replacing assets."
             exit 0
           fi
-          gh release create v1.0.0 dist/* benchmark.json SHA256SUMS.txt \\
+          gh release create v1.0.0 dist/* benchmark.json SHA256SUMS.txt \
             --target "$GITHUB_SHA" --title "MetaScope v1.0.0" --notes-file docs/release-notes-v1.md
