@@ -25,8 +25,8 @@ def test_flow_extractor_finds_apex_actions_subflows_objects_and_fields():
 
     assert ("InvoiceService", "invokes_apex") in observed
     assert ("Invoice__c", "references_data_model") in observed
-    assert ("Status__c", "references_data_model") in observed
-    assert ("Customer_Name__c", "references_data_model") in observed
+    assert ("Invoice__c.Status__c", "references_data_model") in observed
+    assert ("Invoice__c.Customer_Name__c", "references_data_model") in observed
     assert ("Invoice_Child", "references_flow") in observed
     assert all(item.line > 0 and item.evidence for item in references)
 
@@ -50,3 +50,31 @@ def test_flow_extractor_does_not_treat_non_apex_action_as_apex_class():
   </actionCalls>
 </Flow>"""
     assert extract_flow_references(source) == []
+
+
+
+def test_typed_formula_and_resource_fields_ignore_strings_and_relationship_chains():
+    source = """<Flow>
+    <start><object>Invoice__c</object></start>
+    <variables><name>customer</name><objectType>Customer__c</objectType></variables>
+    <recordLookups><name>lookup</name><object>Invoice__c</object></recordLookups>
+    <formulas><expression>IF({!$Record.Status__c} = "customer.Fake__c",
+       {!customer.Name}, {!$Record__Prior.Amount__c})</expression></formulas>
+    <formulas><expression>{!customer.Relation__r.Hidden__c}</expression></formulas>
+    <assignments><elementReference>lookup.Amount__c</elementReference></assignments>
+    <assignments><elementReference>unknown.Secret__c</elementReference></assignments>
+    </Flow>"""
+    names = {ref.name for ref in extract_flow_references(source)}
+    assert names == {
+        "Invoice__c", "Customer__c", "Invoice__c.Status__c",
+        "Customer__c.Name", "Invoice__c.Amount__c",
+    }
+
+
+def test_duplicate_resource_types_are_not_guessed():
+    source = """<Flow>
+    <variables><name>r</name><objectType>A__c</objectType></variables>
+    <variables><name>r</name><objectType>B__c</objectType></variables>
+    <formulas><expression>{!r.Value__c}</expression></formulas>
+    </Flow>"""
+    assert {ref.name for ref in extract_flow_references(source)} == {"A__c", "B__c"}

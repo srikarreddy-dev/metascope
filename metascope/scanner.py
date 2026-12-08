@@ -7,6 +7,7 @@ evidence for human review.
 """
 from __future__ import annotations
 
+import json
 import re
 from collections import defaultdict
 from pathlib import Path
@@ -20,6 +21,7 @@ from .lwc import (
     extract_lwc_import_bindings,
     extract_lwc_imports,
     extract_lwc_methods,
+    extract_lwc_reexports,
     extract_lwc_wires,
 )
 from .lwc_template import extract_lwc_template_components
@@ -92,16 +94,23 @@ def _relation(source_kind: str, target_kind: str) -> str:
     return "references_metadata"
 
 
-def _resolve_targets(
-    name: str,
-    names_to_keys: dict[str, set[str]],
-    alias_to_keys: dict[str, set[str]],
-) -> set[str]:
-    exact = names_to_keys.get(name)
-    if exact:
-        return exact
-    aliases = alias_to_keys.get(name.rsplit(".", 1)[-1], set())
-    return aliases if len(aliases) == 1 else set()
+def _project_namespace(root: Path) -> str:
+    """Read the explicitly declared local DX namespace, if present."""
+    try:
+        config = json.loads((root / "sfdx-project.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    value = config.get("namespace") if isinstance(config, dict) else None
+    return value if isinstance(value, str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", value) else ""
+
+
+def _local_apex_import(specifier: str, namespace: str) -> tuple[str, str] | None:
+    parts = specifier.removeprefix("@salesforce/apex/").split(".")
+    if len(parts) == 3 and namespace and parts[0] == namespace:
+        parts = parts[1:]
+    if len(parts) == 2 and all(parts):
+        return parts[0], parts[1]
+    return None
 
 
 def _line_excerpt(text: str, line_number: int) -> str:
@@ -118,6 +127,7 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
     if not root.exists() or not root.is_dir():
         raise NotADirectoryError(f"Salesforce project directory does not exist: {root}")
 
+    namespace = _project_namespace(root)
     graph = DependencyGraph()
     sources: dict[str, str] = {}
     lwc_javascript: dict[str, str] = {}
@@ -170,6 +180,62 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
     for name, keys in names_to_keys.items():
         alias_to_keys[name.rsplit(".", 1)[-1]].update(keys)
 
+    folded_names: dict[str, set[str]] = defaultdict(set)
+    folded_aliases: dict[str, set[str]] = defaultdict(set)
+    for name, keys in names_to_keys.items():
+        folded_names[name.casefold()].update(keys)
+    for name, keys in alias_to_keys.items():
+        folded_aliases[name.casefold()].update(keys)
+
+    def resolve(
+        name: str,
+        kinds: set[str],
+        *,
+        case_insensitive: bool = False,
+        aliases: bool = False,
+        schema: bool = False,
+    ) -> set[str]:
+        """Resolve a unique, type-compatible symbol without foreign namespace guesses."""
+        names = folded_names if case_insensitive else names_to_keys
+        alias_index = folded_aliases if case_insensitive else alias_to_keys
+
+        def compatible(index: dict[str, set[str]], candidate: str) -> set[str]:
+            key = candidate.casefold() if case_insensitive else candidate
+            return {item for item in index.get(key, set()) if graph.nodes[item].kind in kinds}
+
+        candidates = compatible(names, name)
+        if not candidates and schema and namespace:
+            prefix = namespace + "__"
+            # Strip only the declared local prefix on custom API-name segments.
+            local = ".".join(
+                part.removeprefix(prefix) if part.count("__") >= 2 else part
+                for part in name.split(".")
+            )
+            candidates = compatible(names, local)
+        if not candidates and aliases and "." not in name:
+            candidates = compatible(alias_index, name)
+            if not candidates and schema and namespace and name.count("__") >= 2:
+                candidates = compatible(alias_index, name.removeprefix(namespace + "__"))
+        return candidates if len(candidates) == 1 else set()
+
+    apex_kinds = {"apex_class", "apex_trigger", "custom_object", "custom_field"}
+
+    def flow_targets(name: str, relation: str) -> set[str]:
+        if relation == "invokes_apex":
+            if namespace and name.startswith(namespace + "."):
+                name = name[len(namespace) + 1:]
+            return resolve(name, {"apex_class"})
+        if relation == "references_flow":
+            return resolve(name, {"flow"})
+        return resolve(name, {"custom_object", "custom_field"}, aliases=True, schema=True)
+
+    def apex_import_targets(specifier: str) -> tuple[set[str], str]:
+        target = _local_apex_import(specifier, namespace)
+        if target is None:
+            return set(), ""
+        name, method = target
+        return resolve(name, {"apex_class"}), method
+
     lwc_public_members = {
         key: {member.name for member in extract_lwc_api_members(javascript)}
         for key, javascript in lwc_javascript.items()
@@ -200,7 +266,7 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
                 evidence=f"@AuraEnabled {method.name}",
                 line=method.line,
             ))
-            apex_method_keys[(class_node.name, method.name)].append(method_key)
+            apex_method_keys[(class_key, method.name)].append(method_key)
 
     for source_key, text in sources.items():
         source_node = graph.nodes[source_key]
@@ -208,7 +274,9 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
         if source_node.kind in {"apex_class", "apex_trigger"}:
             seen: set[str] = set()
             for token in tokenize_apex(text):
-                for target_key in _resolve_targets(token.value, names_to_keys, alias_to_keys):
+                for target_key in resolve(
+                    token.value, apex_kinds, case_insensitive=True, aliases=True, schema=True
+                ):
                     if target_key == source_key or target_key in seen:
                         continue
                     target_node = graph.nodes[target_key]
@@ -225,9 +293,7 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
         if source_node.kind == "flow":
             seen_flow: set[tuple[str, str]] = set()
             for reference in extract_flow_references(text):
-                for target_key in _resolve_targets(
-                    reference.name, names_to_keys, alias_to_keys
-                ):
+                for target_key in flow_targets(reference.name, reference.relation):
                     identity = (target_key, reference.relation)
                     if target_key == source_key or identity in seen_flow:
                         continue
@@ -249,27 +315,31 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
             called_identifiers = extract_lwc_calls(javascript)
             wires = extract_lwc_wires(javascript)
 
-            for reference in extract_lwc_imports(javascript):
+            module_references = [
+                (reference, False) for reference in extract_lwc_imports(javascript)
+            ] + [
+                (reference, True) for reference in extract_lwc_reexports(javascript)
+            ]
+            for reference, is_reexport in module_references:
                 specifier = reference.specifier
                 targets: set[str] = set()
                 relation = "imports_platform_module"
                 if specifier.startswith("@salesforce/apex/"):
-                    apex_target = specifier.removeprefix("@salesforce/apex/").split(".", 1)[0]
-                    targets = names_to_keys.get(apex_target, set())
+                    targets, _ = apex_import_targets(specifier)
                     relation = "invokes_apex"
-                elif specifier.startswith("c/"):
-                    component_target = specifier.removeprefix("c/")
-                    targets = names_to_keys.get(component_target, set())
-                    relation = "references_component"
+                elif specifier.startswith("c/") or (
+                    namespace and specifier.startswith(namespace + "/")
+                ):
+                    component_target = specifier.split("/", 1)[1]
+                    targets = resolve(component_target, {"lwc"})
+                    relation = "reexports_component" if is_reexport else "references_component"
                 elif specifier.startswith("@salesforce/schema/"):
                     schema_target = specifier.removeprefix("@salesforce/schema/")
                     schema_parts = schema_target.split(".")
                     if schema_parts:
-                        targets.update(names_to_keys.get(schema_parts[0], set()))
-                    if len(schema_parts) > 1:
-                        targets.update(_resolve_targets(
-                            ".".join(schema_parts[:2]), names_to_keys, alias_to_keys
-                        ))
+                        targets.update(resolve(schema_parts[0], {"custom_object"}, schema=True))
+                    if len(schema_parts) == 2:
+                        targets.update(resolve(schema_target, {"custom_field"}, schema=True))
                     relation = "references_data_model"
                 if targets:
                     for target_key in targets:
@@ -303,11 +373,11 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
                     continue
                 if binding.local_name not in called_identifiers:
                     continue
-                apex_target = binding.specifier.removeprefix("@salesforce/apex/")
-                if "." not in apex_target:
-                    continue
-                controller_name, method_name = apex_target.split(".", 1)
-                method_keys = apex_method_keys.get((controller_name, method_name), [])
+                class_targets, method_name = apex_import_targets(binding.specifier)
+                method_keys = [
+                    key for target in class_targets
+                    for key in apex_method_keys.get((target, method_name), [])
+                ]
                 if len(method_keys) == 1:
                     graph.add_edge(DependencyEdge(
                         source=source_key,
@@ -339,10 +409,12 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
                 ))
 
                 if binding.specifier.startswith("@salesforce/apex/"):
-                    apex_target = binding.specifier.removeprefix("@salesforce/apex/")
-                    if "." in apex_target:
-                        controller_name, method_name = apex_target.split(".", 1)
-                        method_keys = apex_method_keys.get((controller_name, method_name), [])
+                    class_targets, method_name = apex_import_targets(binding.specifier)
+                    if class_targets:
+                        method_keys = [
+                            key for target in class_targets
+                            for key in apex_method_keys.get((target, method_name), [])
+                        ]
                         if len(method_keys) == 1:
                             graph.add_edge(DependencyEdge(
                                 source=wire_key,
@@ -352,7 +424,6 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
                                 line=wire.line,
                             ))
                         else:
-                            class_targets = names_to_keys.get(controller_name, set())
                             if len(class_targets) == 1:
                                 graph.add_edge(DependencyEdge(
                                     source=wire_key,

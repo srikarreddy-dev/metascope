@@ -431,3 +431,36 @@ def extract_lwc_event_dispatches(source: str) -> list[LwcEventDispatch]:
                 evidence=f"dispatchEvent(new CustomEvent('{event_name}'))",
             ))
     return events
+
+
+
+def extract_lwc_reexports(source: str) -> list[LwcImport]:
+    """Extract static export-from declarations, not local or dynamic exports."""
+
+    tokens = _tokens(source)
+    references: list[LwcImport] = []
+    for index, token in enumerate(tokens):
+        if token.kind != "identifier" or token.value != "export":
+            continue
+        cursor = index + 1
+        if cursor >= len(tokens):
+            continue
+        if tokens[cursor].value == "*":
+            cursor += 1
+            if cursor < len(tokens) and tokens[cursor].value == "as":
+                cursor += 2
+        elif tokens[cursor].value == "{":
+            cursor += 1
+            while cursor < len(tokens) and tokens[cursor].value != "}":
+                cursor += 1
+            cursor += 1
+        else:
+            continue
+        if (
+            cursor + 1 < len(tokens)
+            and tokens[cursor].kind == "identifier"
+            and tokens[cursor].value == "from"
+            and tokens[cursor + 1].kind == "string"
+        ):
+            references.append(LwcImport(tokens[cursor + 1].value, token.line))
+    return references

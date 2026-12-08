@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0 — Advanced metadata intelligence
+
+- Qualify Flow record fields by their owning object and resolve simple typed formula/resource references.
+- Use type-compatible symbol resolution, case-insensitive Apex matching and ambiguity rejection.
+- Resolve explicit local namespace imports and Flow actions using the DX project configuration.
+- Extract static JavaScript re-export dependencies and test downstream impact.
+- Add regression fixtures for field collisions, namespace isolation and duplicate symbols.
+
 ## 0.7.0 — Intelligent test selection and deployment readiness
 
 - Detect Apex test classes from source-level @IsTest annotations and legacy testMethod keywords while ignoring comments and strings.

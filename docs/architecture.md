@@ -32,7 +32,7 @@ This allows static SOQL identifiers to be considered because they appear directl
 
 The Flow extractor uses XML structure rather than scanning arbitrary text. It recognizes Apex action calls whose action type is apex, subflow names, record-object references in supported record elements, object types, and field/queried-field values. References are resolved against discovered metadata; ambiguous field aliases are ignored.
 
-Malformed XML returns no Flow references rather than falling back to unstructured guesses. Dynamic formulas, resource expressions, external actions, and unsupported Flow metadata elements may not be resolved.
+Malformed XML returns no Flow references rather than falling back to unstructured guesses. Simple typed resource.field references are resolved in expressions and elementReference values using record-triggered start objects, typed variables and named record lookups. Record operation fields are qualified by their explicit object. Quoted formula strings and multi-hop relationships are not interpreted. Evidence lines are approximate first textual matches.
 
 ### Lightning Web Components
 
@@ -157,6 +157,12 @@ The risk score is a heuristic from 0 to 100, not a probability. Direct dependent
 ### SARIF output
 
 `impact --format sarif` emits SARIF 2.1.0 with three rule IDs: `METASCOPE001` for direct/transitive dependency impact, `METASCOPE002` for unmapped changed paths, and `METASCOPE003` when no downstream dependents are detected. Findings include source artifact URIs, available line numbers, related changed-metadata locations, risk properties, and stable partial fingerprints. GitHub code scanning can display these findings after the SARIF file is uploaded with the required repository permission.
+
+## Advanced metadata resolution (v0.8)
+
+Resolution uses type-compatible symbol candidates and rejects ambiguous matches. Apex lexical identifiers use a case-folded index; Flow and LWC schema paths preserve their explicit object qualification rather than falling back to a different object's field. The namespace declared in sfdx-project.json is used for local namespace-qualified LWC Apex imports, Flow action names, schema API names and LWC module paths. Foreign namespace prefixes are not removed. This is not a package graph or a complete Apex namespace resolver.
+
+Static export-from declarations in conventional LWC entry files add module edges, including reexports_component for local bundles. Local exports, dynamic imports, arbitrary JavaScript dataflow and dynamically constructed events remain outside the supported subset.
 
 ## Graph direction
 
