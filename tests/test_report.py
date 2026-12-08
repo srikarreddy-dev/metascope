@@ -2,7 +2,7 @@ import json
 
 from metascope.analyzer import analyze_impact
 from metascope.models import DependencyEdge, DependencyGraph, MetadataNode
-from metascope.report import impact_sarif
+from metascope.report import impact_markdown, impact_sarif, readiness_json, test_plan_markdown
 
 
 def _graph():
@@ -111,3 +111,39 @@ def test_sarif_uses_template_file_for_lwc_component_evidence():
         "force-app/main/default/lwc/accountBrowser/accountBrowser.html"
     )
     assert result["locations"][0]["physicalLocation"]["region"]["startLine"] == 7
+
+
+
+def test_markdown_test_plan_and_readiness_include_evidence_and_nonapproval():
+    graph = _graph()
+    report = analyze_impact(
+        graph,
+        ["objects/Order__c/Order__c.object-meta.xml"],
+    )
+    markdown = impact_markdown(report, graph)
+    plan = test_plan_markdown(report)
+    readiness = json.loads(readiness_json(report))
+
+    assert "OrderServiceTest" in markdown
+    assert "transitive dependency" in markdown
+    assert "OrderServiceTest -> OrderService -> Order__c" in markdown
+    assert "Deployment approved by MetaScope: NO" in markdown
+    assert "not_run" in markdown
+    assert "OrderServiceTest" in plan
+    assert "have not been executed" in plan
+    assert readiness["status"] == "validation_required"
+    assert readiness["approved"] is False
+
+
+def test_sarif_includes_test_selection_and_readiness_metadata():
+    graph = _graph()
+    report = analyze_impact(
+        graph,
+        ["objects/Order__c/Order__c.object-meta.xml"],
+    )
+    payload = json.loads(impact_sarif(report, graph))
+    properties = payload["runs"][0]["properties"]
+
+    assert properties["testRecommendations"][0]["name"] == "OrderServiceTest"
+    assert properties["deploymentReadiness"]["approved"] is False
+    assert properties["deploymentReadiness"]["status"] == "validation_required"

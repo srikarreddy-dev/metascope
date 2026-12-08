@@ -8,7 +8,12 @@ import sys
 from pathlib import Path
 
 from .analyzer import analyze_impact, merge_dependency_graphs, project_summary
-from .report import impact_markdown, impact_sarif
+from .report import (
+    impact_markdown,
+    impact_sarif,
+    readiness_json,
+    test_plan_markdown,
+)
 from .scanner import scan_project
 
 
@@ -48,9 +53,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     impact.add_argument(
         "--format",
-        choices={"markdown", "json", "sarif"},
+        choices=["markdown", "json", "sarif", "test-plan", "readiness-json"],
         default="markdown",
-        help="Report format (SARIF 2.1.0 is suitable for GitHub code scanning)",
+        help=(
+            "Report format: Markdown, JSON, SARIF 2.1.0, an Apex test plan, "
+            "or a deployment-readiness JSON checklist"
+        ),
     )
     impact.add_argument("--output", help="Write report to a file instead of stdout")
     return parser
@@ -86,6 +94,10 @@ def main(argv: list[str] | None = None) -> int:
             output = json.dumps(report.to_dict(), indent=2)
         elif args.format == "sarif":
             output = impact_sarif(report, graph)
+        elif args.format == "test-plan":
+            output = test_plan_markdown(report)
+        elif args.format == "readiness-json":
+            output = readiness_json(report)
         else:
             output = impact_markdown(report, graph)
         _write_output(output, args.output)

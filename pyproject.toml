@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "metascope-sf"
-version = "0.6.0"
-description = "Offline Salesforce DX dependency analysis, SARIF, and deployment impact intelligence"
+version = "0.7.0"
+description = "Offline Salesforce DX impact analysis, evidence-based Apex test selection, and deployment readiness reports"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }

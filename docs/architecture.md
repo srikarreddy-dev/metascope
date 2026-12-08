@@ -10,12 +10,13 @@
 ## Components
 
 - scanner.py discovers supported metadata files, builds the symbol index, and dispatches source files to specialized extractors.
-- apex.py tokenizes Apex identifiers while excluding comments and quoted strings; it also recognizes conventional public/global static `@AuraEnabled` method declarations. It is a lexer, not a full grammar or semantic compiler.
+- apex.py tokenizes Apex identifiers while excluding comments and quoted strings; it also recognizes conventional public/global static @AuraEnabled method declarations and detects @IsTest/legacy testMethod annotations. It is a lexer, not a full grammar or semantic compiler.
 - flow.py parses Flow XML and extracts recognized Apex actions, subflows, record objects, and field references.
 - lwc.py tokenizes a conservative JavaScript subset and extracts static ES module imports/bindings, `@api` public members, `@wire` declarations, conventional class methods, direct function calls, and statically named CustomEvent dispatches with source line numbers.
 - lwc_template.py uses Python's HTMLParser to extract local `c-*` child components and `lightning-*` base components from LWC templates, retaining opening-tag evidence.
 - models.py defines metadata nodes, dependency edges, the graph, and impact report.
-- analyzer.py follows reverse dependency edges to find consumers of changed artifacts.
+- analyzer.py follows reverse dependency edges to find consumers, records shortest paths, and ranks graph-reachable Apex test classes.
+- models.py also defines test recommendations and a conservative deployment-readiness checklist.
 - report.py formats Markdown reports and SARIF 2.1.0 findings.
 - cli.py provides scan and impact commands, baseline graph merging, and Markdown/JSON/SARIF output.
 
@@ -131,6 +132,18 @@ The JavaScript extractor recognizes direct expressions of the form `dispatchEven
 
 For Lightning base components, MetaScope checks whether a simple `on*={handler}` reference resolves to a conventional method in the parent component. It does not attempt to infer which events a base component emits. Dynamic handler expressions, arrow-function fields, event names constructed at runtime, and CustomEvent instances created in one place and dispatched elsewhere are outside this extractor's scope.
 
+### Apex test detection and selection
+
+The scanner marks an Apex class as a test class when its source contains an @IsTest annotation or the legacy testMethod keyword. Detection uses the Apex lexer, so occurrences inside comments and quoted strings do not count. For manually assembled graphs or older graph data that lacks the source flag, the analyzer falls back to common class-name tokens such as AccountServiceTest, TestAccountService, and AccountService_Tests. A naming-only match is reported with medium confidence; a source-annotation match is high confidence.
+
+Test selection reuses the reverse dependency traversal. A test is recommended only when it is reachable from a changed artifact through recorded graph edges. Recommendations are sorted by shortest path, then confidence and class name. Each recommendation includes the test class path, direct/transitive relationship, a test-to-change dependency path, edge evidence, and rationale. The graph path explains why a class was selected; it does not prove that the test asserts the changed behavior or provides code coverage.
+
+### Static deployment-readiness checklist
+
+The readiness assessment is deliberately not a green deployment gate. It reports whether changed paths were mapped, which downstream artifacts need review, whether graph-reachable tests were selected, and whether Apex test execution and target-org validation have occurred. The latter two checks are always not_run because MetaScope is an offline static analyzer. The assessment is therefore never marked approved: it returns incomplete when changed paths are unresolved and validation_required when static mapping is complete.
+
+The CLI exposes the recommendation and checklist independently with the test-plan and readiness-json output formats. Both can be used alongside the full Markdown, JSON, and SARIF impact reports.
+
 ### Baseline-aware deployment impact
 
 The `impact` command accepts an optional `--baseline-project` snapshot. MetaScope scans the current and baseline Salesforce DX trees, then merges their graphs while preferring current node metadata and retaining baseline-only nodes and edges. This allows a deleted artifact to remain resolvable and preserves dependencies that existed before a change. The union is intentionally conservative and can over-report references that the pull request removed; it must not be treated as a deployment plan or an exact diff of runtime behavior.
@@ -139,7 +152,7 @@ The supplied GitHub Actions example compares file inventories and SHA-256 conten
 
 ### Explainable risk score
 
-The risk score is a heuristic from 0 to 100, not a probability. Direct dependents contribute 5 points each (capped at 40), transitive dependents contribute 2 points each (capped at 25), an affected graph with no conventionally named Apex test class adds 15 points, and each analysis containing unmapped changed paths adds 20 points. The score is capped at 100. Labels are low (0–19), moderate (20–44), high (45–69), and critical (70–100). If no changed path maps to scanned metadata, the risk is unknown and no numeric score is reported. The test factor is only a naming-convention heuristic; it does not measure test coverage or test relevance.
+The risk score is a heuristic from 0 to 100, not a probability. Direct dependents contribute 5 points each (capped at 40), transitive dependents contribute 2 points each (capped at 25), an affected graph with no conventionally named Apex test class adds 15 points, and each analysis containing unmapped changed paths adds 20 points. The score is capped at 100. Labels are low (0–19), moderate (20–44), high (45–69), and critical (70–100). If no changed path maps to scanned metadata, the risk is unknown and no numeric score is reported. The test factor now uses graph-reachable test candidates detected by source annotations when available, with a naming fallback for older or manually assembled graph data. It does not measure test coverage, assertion quality, or behavioral relevance.
 
 ### SARIF output
 
@@ -162,7 +175,8 @@ The risk label and 0–100 score use the documented direct-dependency, transitiv
 - JavaScript and Apex method/overload semantics are not fully modeled; import edges identify the referenced Apex class, not the exact resolved method.
 - Template event edges record declared `on*` bindings; custom-event correlation is limited to direct statically named CustomEvent dispatches and conventional class methods. Lightning base-component event emission is not validated.
 - Apex method-level edges resolve only the supported public/global static `@AuraEnabled` declaration subset; overloaded signatures and namespace/package ambiguity are not fully modeled.
-- Test recommendations use graph reachability plus class-name conventions; they do not claim code coverage or prove that a test exercises a changed path.
+- Test recommendations use graph reachability and Apex source annotation detection, with a naming fallback for older graph data. They explain dependency paths but do not claim code coverage or prove that a test exercises a changed behavior.
+- Deployment readiness is a static checklist only. Apex test execution and target-org validation are never inferred or marked complete by MetaScope.
 - Baseline/current graph union can over-report dependencies removed by a change; it favors recall over precision and is not a deployment API diff.
 - SARIF findings are static review signals. A low score or no-dependents result is not proof that a deployment is safe.
 - Only common Salesforce DX file layouts are recognized.

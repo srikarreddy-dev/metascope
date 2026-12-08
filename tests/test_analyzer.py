@@ -292,3 +292,80 @@ def test_large_dependency_footprint_is_capped_and_labeled_critical():
     assert len(report.transitive_dependents) == 13
     assert report.risk_score == 80
     assert report.risk == "critical"
+
+
+
+def test_test_recommendation_explains_shortest_transitive_dependency_path():
+    report = analyze_impact(
+        graph_fixture(),
+        ["objects/Order__c/Order__c.object-meta.xml"],
+    )
+
+    assert len(report.test_recommendations) == 1
+    recommendation = report.test_recommendations[0]
+    assert recommendation.test_key == "classes/OrderServiceTest.cls"
+    assert recommendation.name == "OrderServiceTest"
+    assert recommendation.confidence == "medium"
+    assert recommendation.relationship == "transitive"
+    assert recommendation.distance == 2
+    assert recommendation.dependency_path == (
+        "OrderServiceTest",
+        "OrderService",
+        "Order__c",
+    )
+    assert any("new OrderService()" in item for item in recommendation.evidence)
+    assert report.deployment_readiness.status == "validation_required"
+    assert report.deployment_readiness.approved is False
+    assert {
+        check.check_id: check.status
+        for check in report.deployment_readiness.checks
+    }["apex_test_execution"] == "not_run"
+
+
+def test_annotation_verified_test_is_high_confidence_even_without_test_name():
+    graph = DependencyGraph()
+    changed = MetadataNode(
+        "classes/InvoiceService.cls",
+        "InvoiceService",
+        "apex_class",
+        "classes/InvoiceService.cls",
+    )
+    test = MetadataNode(
+        "classes/InvoiceServiceSpec.cls",
+        "InvoiceServiceSpec",
+        "apex_class",
+        "classes/InvoiceServiceSpec.cls",
+        is_test=True,
+    )
+    graph.add_node(changed)
+    graph.add_node(test)
+    graph.add_edge(
+        DependencyEdge(
+            test.key,
+            changed.key,
+            "invokes_apex",
+            "new InvoiceService()",
+            6,
+        )
+    )
+
+    report = analyze_impact(graph, [changed.key])
+    recommendation = report.test_recommendations[0]
+    assert recommendation.name == "InvoiceServiceSpec"
+    assert recommendation.confidence == "high"
+    assert recommendation.relationship == "direct"
+    assert recommendation.dependency_path == ("InvoiceServiceSpec", "InvoiceService")
+    assert report.recommended_tests == (test.key,)
+
+
+def test_unmapped_changed_path_marks_readiness_incomplete_without_approval():
+    report = analyze_impact(graph_fixture(), ["missing/Unknown.cls"])
+    assert report.deployment_readiness.status == "incomplete"
+    assert report.deployment_readiness.approved is False
+    changed_check = next(
+        check
+        for check in report.deployment_readiness.checks
+        if check.check_id == "changed_paths"
+    )
+    assert changed_check.status == "incomplete"
+    assert changed_check.evidence == ("missing/Unknown.cls",)

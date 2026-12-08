@@ -187,3 +187,33 @@ export default class ResultList extends LightningElement {
     assert event_edges
     assert "CustomEvent('selected')" in event_edges[0].evidence
     assert all(edge.line and edge.evidence for edge in graph.edges)
+
+
+
+def test_scanner_marks_apex_test_classes_from_source_annotations(tmp_path: Path):
+    root = tmp_path / "force-app/main/default/classes"
+    root.mkdir(parents=True)
+    (root / "InvoiceService.cls").write_text(
+        "public class InvoiceService { Invoice__c invoice; }",
+        encoding="utf-8",
+    )
+    (root / "InvoiceServiceSpec.cls").write_text(
+        """@IsTest
+private class InvoiceServiceSpec {
+    @IsTest
+    static void verifiesInvoiceService() {
+        InvoiceService service = new InvoiceService();
+    }
+}
+""",
+        encoding="utf-8",
+    )
+    (root / "ContestManager.cls").write_text(
+        "public class ContestManager {}",
+        encoding="utf-8",
+    )
+
+    graph = scan_project(tmp_path)
+    assert graph.nodes["force-app/main/default/classes/InvoiceServiceSpec.cls"].is_test
+    assert not graph.nodes["force-app/main/default/classes/InvoiceService.cls"].is_test
+    assert not graph.nodes["force-app/main/default/classes/ContestManager.cls"].is_test

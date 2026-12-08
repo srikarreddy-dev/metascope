@@ -11,7 +11,7 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
-from .apex import extract_aura_enabled_methods, tokenize_apex
+from .apex import extract_aura_enabled_methods, is_apex_test_class, tokenize_apex
 from .flow import extract_flow_references
 from .lwc import (
     extract_lwc_api_members,
@@ -136,20 +136,35 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
             if kind == "lwc"
             else key
         )
-        graph.add_node(MetadataNode(key=key, name=name, kind=kind, path=node_path))
-        names_to_keys[name].add(key)
         try:
             file_text = path.read_text(encoding="utf-8", errors="replace")
-            if kind == "lwc":
-                if path.name == f"{name}.js":
-                    lwc_javascript[key] = file_text
-                elif path.name == f"{name}.html":
-                    lwc_templates[key] = file_text
-            sources[key] = (
-                sources[key] + "\n" + file_text if key in sources else file_text
-            )
         except OSError:
+            file_text = None
+
+        graph.add_node(
+            MetadataNode(
+                key=key,
+                name=name,
+                kind=kind,
+                path=node_path,
+                is_test=(
+                    kind == "apex_class"
+                    and file_text is not None
+                    and is_apex_test_class(file_text)
+                ),
+            )
+        )
+        names_to_keys[name].add(key)
+        if file_text is None:
             continue
+        if kind == "lwc":
+            if path.name == f"{name}.js":
+                lwc_javascript[key] = file_text
+            elif path.name == f"{name}.html":
+                lwc_templates[key] = file_text
+        sources[key] = (
+            sources[key] + "\n" + file_text if key in sources else file_text
+        )
 
     alias_to_keys: dict[str, set[str]] = defaultdict(set)
     for name, keys in names_to_keys.items():

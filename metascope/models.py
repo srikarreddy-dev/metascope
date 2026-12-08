@@ -15,11 +15,12 @@ class MetadataNode:
     name: str
     kind: str
     path: str
+    is_test: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class DependencyEdge:
-    """A directed dependency: ``source`` requires or references ``target``."""
+    """A directed dependency: source requires or references target."""
 
     source: str
     target: str
@@ -64,6 +65,41 @@ class DependencyGraph:
 
 
 @dataclass(frozen=True, slots=True)
+class TestRecommendation:
+    """An Apex test candidate supported by a path through the dependency graph."""
+
+    test_key: str
+    name: str
+    path: str
+    confidence: str
+    relationship: str
+    distance: int
+    dependency_path: tuple[str, ...]
+    evidence: tuple[str, ...]
+    rationale: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ReadinessCheck:
+    """One static deployment-readiness check; statuses are not org validation."""
+
+    check_id: str
+    status: str
+    summary: str
+    evidence: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class DeploymentReadiness:
+    """A conservative static readiness assessment, never a deployment approval."""
+
+    status: str
+    approved: bool
+    summary: str
+    checks: tuple[ReadinessCheck, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class ImpactReport:
     """A conservative estimate of artifacts affected by a proposed change."""
 
@@ -75,6 +111,8 @@ class ImpactReport:
     risk_score: int | None
     risk_reasons: tuple[str, ...]
     unknown_paths: tuple[str, ...] = ()
+    test_recommendations: tuple[TestRecommendation, ...] = ()
+    deployment_readiness: DeploymentReadiness | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

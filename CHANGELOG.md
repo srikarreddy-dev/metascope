@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.0 — Intelligent test selection and deployment readiness
+
+- Detect Apex test classes from source-level @IsTest annotations and legacy testMethod keywords while ignoring comments and strings.
+- Retain common test-class naming as a medium-confidence fallback for older or manually constructed graphs.
+- Rank graph-reachable Apex test candidates by shortest dependency path and expose confidence, dependency path, evidence, and rationale.
+- Add focused Markdown test-plan output with the new test-plan CLI format.
+- Add a static deployment-readiness checklist covering changed-path mapping, impact review, test selection, test execution, and target-org validation.
+- Add readiness JSON output and include test-selection/readiness metadata in full JSON and SARIF reports.
+- Explicitly keep deployment approval false because MetaScope does not execute Salesforce tests or validate against a target org.
+- Expand Apex lexer, scanner, analyzer, report, and CLI regression coverage.
+
+# Changelog
+
 ## 0.6.0 — Enterprise CI and deployment intelligence
 
 - Add SARIF 2.1.0 output for direct and transitive dependency findings.
