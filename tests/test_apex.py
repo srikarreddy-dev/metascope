@@ -60,3 +60,28 @@ def test_extracts_only_public_static_aura_enabled_methods():
     assert [(method.name, method.line) for method in methods] == [
         ("getAccounts", 3)
     ]
+
+
+
+def test_is_apex_test_class_detects_annotation_and_legacy_testmethod():
+    from metascope.apex import is_apex_test_class
+
+    assert is_apex_test_class(
+        "@IsTest(SeeAllData=false) private class AccountServiceSpec {}"
+    )
+    assert is_apex_test_class(
+        "private class LegacyTests { static testMethod void checks() {} }"
+    )
+
+
+def test_is_apex_test_class_ignores_comments_and_string_literals():
+    from metascope.apex import is_apex_test_class
+
+    source = """
+// @IsTest
+/* @isTest */
+private class DocumentationExample {
+    String note = '@IsTest';
+}
+"""
+    assert not is_apex_test_class(source)

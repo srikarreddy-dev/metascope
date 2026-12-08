@@ -1,11 +1,19 @@
-"""Change-impact analysis over a scanned Salesforce metadata graph."""
+"""Change-impact and test-selection analysis over a Salesforce metadata graph."""
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict, deque
 from pathlib import Path, PurePosixPath
 
-from .models import DependencyGraph, ImpactReport, normalize_project_path
+from .models import (
+    DependencyGraph,
+    DeploymentReadiness,
+    ImpactReport,
+    ReadinessCheck,
+    TestRecommendation,
+    normalize_project_path,
+)
 
 _INTERNAL_NODE_KINDS = {
     "apex_method",
@@ -63,11 +71,18 @@ def _resolve_changed_path(graph: DependencyGraph, path: str) -> list[str]:
             if len(bundle_matches) == 1:
                 return bundle_matches
 
-    # Accept metadata names as a convenience, but keep ambiguity visible.
     name_matches = [
         key for key, node in graph.nodes.items() if node.name == path
     ]
     return name_matches if len(name_matches) == 1 else []
+
+
+def _name_suggests_test(name: str) -> bool:
+    """Recognize common Apex test naming without matching words like Contest."""
+
+    separated = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name)
+    tokens = re.findall(r"[a-z0-9]+", separated.lower())
+    return "test" in tokens or "tests" in tokens
 
 
 def _risk_assessment(
@@ -100,8 +115,8 @@ def _risk_assessment(
         )
     if test_gap_points:
         reasons.append(
-            "No conventionally named Apex test class was identified among affected "
-            "artifacts (+15); this is a naming heuristic, not a coverage check."
+            "No graph-reachable Apex test class was identified among affected "
+            "artifacts (+15); this is not a coverage check."
         )
     if unknown_points:
         reasons.append(
@@ -123,13 +138,179 @@ def _risk_assessment(
     return risk, score, tuple(reasons)
 
 
-def analyze_impact(graph: DependencyGraph, changed_paths: list[str]) -> ImpactReport:
-    """Find direct and transitive metadata dependents of changed paths.
+def _recommend_tests(
+    graph: DependencyGraph,
+    paths_from_changed: dict[str, tuple[str, ...]],
+    reportable: set[str],
+) -> tuple[TestRecommendation, ...]:
+    """Rank reachable Apex tests and retain the shortest dependency explanation."""
 
-    Edges point from a consumer to the artifact it references. Reverse traversal
-    passes through internal graph symbols (for example Apex methods and LWC
-    wire nodes), but those implementation nodes are not reported as metadata
-    artifacts or counted as separate dependents.
+    recommendations: list[TestRecommendation] = []
+    for key in reportable:
+        node = graph.nodes[key]
+        if node.kind != "apex_class":
+            continue
+
+        annotation_detected = node.is_test
+        if not annotation_detected and not _name_suggests_test(node.name):
+            continue
+
+        changed_to_test = paths_from_changed[key]
+        test_to_changed = tuple(reversed(changed_to_test))
+        dependency_path = tuple(graph.nodes[item].name for item in test_to_changed)
+        evidence: list[str] = []
+        for index in range(len(test_to_changed) - 1):
+            consumer = test_to_changed[index]
+            dependency = test_to_changed[index + 1]
+            matching_edges = sorted(
+                (
+                    edge
+                    for edge in graph.edges
+                    if edge.source == consumer and edge.target == dependency
+                ),
+                key=lambda edge: (edge.relation, edge.line or 0, edge.evidence),
+            )
+            if matching_edges:
+                edge = matching_edges[0]
+                location = f"line {edge.line}" if edge.line is not None else "line unavailable"
+                evidence.append(
+                    f"{edge.relation} ({location}): {edge.evidence}"
+                )
+
+        distance = len(test_to_changed) - 1
+        relationship = "direct" if distance == 1 else "transitive"
+        rationale = [
+            (
+                "Apex source contains an @IsTest annotation or legacy testMethod keyword."
+                if annotation_detected
+                else (
+                    "Class name matches a conventional Apex test naming pattern; "
+                    "a test annotation was not confirmed."
+                )
+            ),
+            (
+                "The test class directly references changed metadata."
+                if relationship == "direct"
+                else (
+                    f"A {distance}-edge dependency path connects this test class "
+                    "to changed metadata."
+                )
+            ),
+        ]
+        recommendations.append(
+            TestRecommendation(
+                test_key=key,
+                name=node.name,
+                path=node.path,
+                confidence="high" if annotation_detected else "medium",
+                relationship=relationship,
+                distance=distance,
+                dependency_path=dependency_path,
+                evidence=tuple(evidence),
+                rationale=tuple(rationale),
+            )
+        )
+
+    return tuple(
+        sorted(
+            recommendations,
+            key=lambda item: (
+                item.distance,
+                0 if item.confidence == "high" else 1,
+                item.name.casefold(),
+                item.test_key,
+            ),
+        )
+    )
+
+
+def _deployment_readiness(
+    changed: tuple[str, ...],
+    unknown_paths: tuple[str, ...],
+    dependents: set[str],
+    recommendations: tuple[TestRecommendation, ...],
+) -> DeploymentReadiness:
+    """Build a static review checklist; this analyzer cannot approve deployment."""
+
+    mapping_complete = bool(changed) and not unknown_paths
+    checks = (
+        ReadinessCheck(
+            check_id="changed_paths",
+            status="pass" if mapping_complete else "incomplete",
+            summary=(
+                "All supplied changed paths mapped to scanned metadata."
+                if mapping_complete
+                else "Some changed paths are unmapped, or no changed metadata was resolved."
+            ),
+            evidence=unknown_paths,
+        ),
+        ReadinessCheck(
+            check_id="dependency_review",
+            status="review" if dependents else "no_dependents_detected",
+            summary=(
+                f"{len(dependents)} downstream metadata artifact(s) require review."
+                if dependents
+                else (
+                    "No downstream dependents were detected; this is not proof of safety."
+                )
+            ),
+            evidence=tuple(sorted(dependents)),
+        ),
+        ReadinessCheck(
+            check_id="apex_test_selection",
+            status="recommended" if recommendations else (
+                "missing" if dependents else "not_applicable"
+            ),
+            summary=(
+                f"{len(recommendations)} graph-reachable Apex test class(es) selected."
+                if recommendations
+                else (
+                    "Impacted artifacts exist, but no graph-reachable Apex test class "
+                    "was identified."
+                    if dependents
+                    else "No graph-reachable Apex test class was identified."
+                )
+            ),
+            evidence=tuple(item.test_key for item in recommendations),
+        ),
+        ReadinessCheck(
+            check_id="apex_test_execution",
+            status="not_run",
+            summary="MetaScope selects tests but does not execute Salesforce Apex tests.",
+        ),
+        ReadinessCheck(
+            check_id="target_org_validation",
+            status="not_run",
+            summary=(
+                "Validate the deployment against the intended Salesforce org and "
+                "metadata API; MetaScope runs offline and does not connect to an org."
+            ),
+        ),
+    )
+    status = "validation_required" if mapping_complete else "incomplete"
+    summary = (
+        "Static impact analysis is complete. Review the selected tests, execute them "
+        "in Salesforce, and validate the deployment in the target org before release."
+        if mapping_complete
+        else (
+            "Impact analysis is incomplete. Resolve unmapped changed paths before relying "
+            "on this report, then execute Salesforce tests and target-org validation."
+        )
+    )
+    return DeploymentReadiness(
+        status=status,
+        approved=False,
+        summary=summary,
+        checks=checks,
+    )
+
+
+def analyze_impact(graph: DependencyGraph, changed_paths: list[str]) -> ImpactReport:
+    """Find dependents and rank Apex tests using shortest dependency paths.
+
+    Edges point from a consumer to the artifact it references. Traversal follows
+    reverse edges from changed metadata to consumers. Internal graph symbols are
+    traversed but are not reported as separate metadata artifacts.
     """
 
     reverse: dict[str, set[str]] = defaultdict(set)
@@ -147,24 +328,19 @@ def analyze_impact(graph: DependencyGraph, changed_paths: list[str]) -> ImpactRe
             unknown.append(raw_path)
 
     changed_keys = sorted(set(changed_keys))
-    direct_graph_nodes: set[str] = set()
-    all_graph_dependents: set[str] = set()
-    queue: deque[str] = deque()
-
-    for key in changed_keys:
-        for dependent in reverse.get(key, set()):
-            direct_graph_nodes.add(dependent)
-            if dependent not in all_graph_dependents:
-                all_graph_dependents.add(dependent)
-                queue.append(dependent)
-
+    paths_from_changed: dict[str, tuple[str, ...]] = {
+        key: (key,) for key in changed_keys
+    }
+    queue: deque[str] = deque(changed_keys)
     while queue:
         current = queue.popleft()
-        for dependent in reverse.get(current, set()):
-            if dependent not in all_graph_dependents and dependent not in changed_keys:
-                all_graph_dependents.add(dependent)
+        for dependent in sorted(reverse.get(current, set())):
+            if dependent not in paths_from_changed:
+                paths_from_changed[dependent] = paths_from_changed[current] + (dependent,)
                 queue.append(dependent)
 
+    changed_set = set(changed_keys)
+    all_graph_dependents = set(paths_from_changed) - changed_set
     reportable = {
         key
         for key in all_graph_dependents
@@ -172,19 +348,13 @@ def analyze_impact(graph: DependencyGraph, changed_paths: list[str]) -> ImpactRe
     }
     direct = {
         key
-        for key in direct_graph_nodes
-        if key in reportable
+        for key in reportable
+        if len(paths_from_changed[key]) == 2
     }
     transitive = reportable - direct
-    tests = {
-        key
-        for key in reportable
-        if graph.nodes[key].kind == "apex_class"
-        and (
-            graph.nodes[key].name.lower().endswith("test")
-            or graph.nodes[key].name.lower().endswith("tests")
-        )
-    }
+
+    recommendations = _recommend_tests(graph, paths_from_changed, reportable)
+    tests = tuple(sorted(item.test_key for item in recommendations))
 
     if not changed_keys:
         risk = "unknown"
@@ -196,20 +366,28 @@ def analyze_impact(graph: DependencyGraph, changed_paths: list[str]) -> ImpactRe
         risk, risk_score, reasons = _risk_assessment(
             direct_count=len(direct),
             transitive_count=len(transitive),
-            has_tests=bool(tests),
+            has_tests=bool(recommendations),
             unknown_count=len(unknown),
             has_impact=bool(reportable),
         )
 
+    readiness = _deployment_readiness(
+        changed=tuple(changed_keys),
+        unknown_paths=tuple(sorted(set(unknown))),
+        dependents=reportable,
+        recommendations=recommendations,
+    )
     return ImpactReport(
         changed=tuple(changed_keys),
         direct_dependents=tuple(sorted(direct)),
         transitive_dependents=tuple(sorted(transitive)),
-        recommended_tests=tuple(sorted(tests)),
+        recommended_tests=tests,
         risk=risk,
         risk_score=risk_score,
         risk_reasons=reasons,
-        unknown_paths=tuple(sorted(unknown)),
+        unknown_paths=tuple(sorted(set(unknown))),
+        test_recommendations=recommendations,
+        deployment_readiness=readiness,
     )
 
 
@@ -224,4 +402,5 @@ def project_summary(graph: DependencyGraph, project_dir: str | Path) -> dict[str
         "metadata_count": len(graph.nodes),
         "dependency_count": len(graph.edges),
         "metadata_by_kind": dict(sorted(by_kind.items())),
+        "test_class_count": sum(1 for node in graph.nodes.values() if node.is_test),
     }

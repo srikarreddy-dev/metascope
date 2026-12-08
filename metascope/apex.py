@@ -257,3 +257,25 @@ def extract_aura_enabled_methods(source: str) -> list[AuraEnabledMethod]:
                 methods.append(AuraEnabledMethod(name=name, line=tokens[candidate].line))
             break
     return methods
+
+
+
+def is_apex_test_class(source: str) -> bool:
+    """Return whether Apex source contains a test annotation or legacy testMethod.
+
+    The shared Apex lexer excludes comments and quoted strings, so examples in
+    documentation or literals do not incorrectly mark a class as a test class.
+    """
+
+    tokens = _lex_apex(source)
+    for index, token in enumerate(tokens):
+        if (
+            token.value == "@"
+            and index + 1 < len(tokens)
+            and tokens[index + 1].kind == "identifier"
+            and tokens[index + 1].value.lower() == "istest"
+        ):
+            return True
+        if token.kind == "identifier" and token.value.lower() == "testmethod":
+            return True
+    return False

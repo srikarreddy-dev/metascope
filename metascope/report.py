@@ -5,15 +5,57 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import defaultdict, deque
+from dataclasses import asdict
 
 from . import __version__
 from .models import DependencyGraph, ImpactReport
 
 
+def _test_lines(report: ImpactReport) -> list[str]:
+    if not report.test_recommendations:
+        return ["- No graph-reachable Apex test classes were identified."]
+
+    lines: list[str] = []
+    for item in report.test_recommendations:
+        lines.append(
+            f"- **{item.name}** — {item.confidence} confidence, "
+            f"{item.relationship} dependency, {item.distance} edge(s)"
+        )
+        lines.append(f"  - Source: {item.path}")
+        lines.append(
+            "  - Dependency path: "
+            + " -> ".join(f"{chr(96)}{name}{chr(96)}" for name in item.dependency_path)
+        )
+        for reason in item.rationale:
+            lines.append(f"  - {reason}")
+        for evidence in item.evidence:
+            lines.append(f"  - Evidence: {evidence}")
+    return lines
+
+
+def _readiness_lines(report: ImpactReport) -> list[str]:
+    readiness = report.deployment_readiness
+    if readiness is None:
+        return ["- Deployment readiness assessment is unavailable."]
+    lines = [
+        f"**Assessment: {readiness.status.replace('_', ' ').upper()}**",
+        "",
+        f"**Deployment approved by MetaScope: {'YES' if readiness.approved else 'NO'}**",
+        "",
+        readiness.summary,
+        "",
+    ]
+    for check in readiness.checks:
+        lines.append(f"- **{check.check_id}** — {check.status}: {check.summary}")
+        lines.extend(f"  - {chr(96)}{item}{chr(96)}" for item in check.evidence)
+    return lines
+
+
 def impact_markdown(report: ImpactReport, graph: DependencyGraph) -> str:
     def describe(keys: tuple[str, ...]) -> list[str]:
         return [
-            f"- `{graph.nodes[key].name}` — `{graph.nodes[key].kind}` (`{key}`)"
+            f"- {chr(96)}{graph.nodes[key].name}{chr(96)} — "
+            f"{chr(96)}{graph.nodes[key].kind}{chr(96)} ({chr(96)}{key}{chr(96)})"
             for key in keys
         ]
 
@@ -28,7 +70,7 @@ def impact_markdown(report: ImpactReport, graph: DependencyGraph) -> str:
         f"**Estimated risk: {risk_label}**",
         "",
         (
-            "> This is a static, name-based estimate—not a deployment approval. "
+            "> This is a static estimate—not a deployment approval. "
             "Review source evidence and validate with Salesforce tests."
         ),
         "",
@@ -41,17 +83,47 @@ def impact_markdown(report: ImpactReport, graph: DependencyGraph) -> str:
     lines.extend(["", "## Transitive dependents", ""])
     lines.extend(describe(report.transitive_dependents) or ["- None detected."])
     lines.extend(["", "## Suggested Apex tests", ""])
-    lines.extend(
-        describe(report.recommended_tests)
-        or ["- No test classes were identified by naming convention."]
-    )
+    lines.extend(_test_lines(report))
+    lines.extend(["", "## Deployment readiness", ""])
+    lines.extend(_readiness_lines(report))
     lines.extend(["", "## Risk rationale", ""])
     lines.extend(f"- {reason}" for reason in report.risk_reasons)
     if report.unknown_paths:
         lines.extend(["", "## Unmapped paths", ""])
-        lines.extend(f"- `{path}`" for path in report.unknown_paths)
+        lines.extend(f"- {chr(96)}{path}{chr(96)}" for path in report.unknown_paths)
     lines.append("")
     return "\n".join(lines)
+
+
+def render_test_plan_markdown(report: ImpactReport) -> str:
+    """Render the selected tests and the graph evidence behind each selection."""
+
+    lines = [
+        "# MetaScope Apex test plan",
+        "",
+        (
+            "> Suggested tests are static candidates selected by dependency reachability. "
+            "They are not a coverage guarantee and have not been executed."
+        ),
+        "",
+    ]
+    lines.extend(_test_lines(report))
+    lines.extend(["", "## Required validation", ""])
+    lines.append(
+        "Run the selected Apex tests in a Salesforce org, then perform deployment "
+        "validation against the intended target org."
+    )
+    lines.append("")
+    return "\n".join(lines)
+
+
+def readiness_json(report: ImpactReport) -> str:
+    """Serialize the static deployment-readiness checklist."""
+
+    return json.dumps(
+        asdict(report.deployment_readiness) if report.deployment_readiness else {},
+        indent=2,
+    )
 
 
 def _dependency_distances(
@@ -284,6 +356,14 @@ def impact_sarif(report: ImpactReport, graph: DependencyGraph) -> str:
                     "directDependents": len(report.direct_dependents),
                     "transitiveDependents": len(report.transitive_dependents),
                     "recommendedTests": list(report.recommended_tests),
+                    "testRecommendations": [
+                        asdict(item) for item in report.test_recommendations
+                    ],
+                    "deploymentReadiness": (
+                        asdict(report.deployment_readiness)
+                        if report.deployment_readiness
+                        else None
+                    ),
                     "unknownPaths": list(report.unknown_paths),
                     "riskReasons": list(report.risk_reasons),
                 },

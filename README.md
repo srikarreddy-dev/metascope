@@ -6,7 +6,7 @@
 
 MetaScope scans a local Salesforce DX source tree, builds a metadata dependency graph, and estimates which artifacts may be affected by a proposed change. It is designed for developer workstations and CI pipelines; it does not require Salesforce credentials or connect to an org.
 
-> **Status:** Early alpha (v0.6.0). MetaScope combines conservative Apex lexical analysis, structured Flow XML extraction, static LWC import and reactive-wire analysis, method-level Apex dependency resolution, and LWC template/event-contract analysis. It is not a complete Apex/JavaScript/HTML compiler or deployment approval system. Every finding includes source evidence for human review.
+> **Status:** Early alpha (v0.7.0). MetaScope combines conservative Apex lexical analysis, structured Flow XML extraction, static LWC import and reactive-wire analysis, method-level Apex dependency resolution, LWC template/event-contract analysis, graph-explained Apex test selection, and a static deployment-readiness checklist. It is not a complete Apex/JavaScript/HTML compiler or deployment approval system. It never executes Apex tests or approves a deployment.
 
 ## Why this exists
 
@@ -34,7 +34,10 @@ Salesforce changes often cross boundaries between Apex, Flows, Lightning Web Com
 - Validate conventional parent handler methods and flag unresolved custom or Lightning base-component event handlers.
 - Build a directed dependency graph with source path, relation type, line number, and evidence excerpt.
 - Trace direct and transitive dependents of changed metadata.
-- Suggest Apex test classes using dependency reachability and conventional test-class naming.
+- Detect Apex test classes from @IsTest or legacy testMethod source annotations, with a clearly marked naming-convention fallback.
+- Rank graph-reachable test candidates by shortest dependency path and provide confidence, source evidence, and an explanation for each recommendation.
+- Generate a focused Apex test plan with the test-plan output format.
+- Generate a deployment-readiness JSON checklist that explicitly records that Salesforce test execution and target-org validation have not been performed.
 - Emit JSON, Markdown, and SARIF 2.1.0 reports for local reviews and GitHub code scanning.
 - Calculate an explainable 0–100 impact-risk score with explicit dependency, test-gap, and unmapped-path factors.
 - Compare current and pre-change Salesforce DX snapshots so deleted metadata and removed dependencies remain in the impact graph.
@@ -154,7 +157,8 @@ Salesforce DX source tree
                  - changed items
                  - direct dependents
                  - transitive dependents
-                 - suggested tests
+                 - ranked Apex test candidates + evidence
+                 - deployment-readiness checklist
                  - explainable risk score
                  - SARIF findings for code scanning
 ~~~
@@ -170,6 +174,8 @@ ruff check .
 ~~~
 
 The project currently has no runtime dependencies. CI installs pytest and ruff as development tools.
+
+The test plan is a recommendation, not a claim of coverage. The readiness checklist always leaves Salesforce test execution and target-org validation as not run; MetaScope does not connect to an org or grant deployment approval.
 
 ## Roadmap
 
@@ -194,7 +200,9 @@ The project currently has no runtime dependencies. CI installs pytest and ruff a
 - [x] Baseline-aware impact analysis for added, modified, and deleted metadata
 - [x] Copyable GitHub Actions workflow that uploads findings to code scanning
 - [x] Explainable risk scoring with dependency-size and test-gap factors
-- [ ] Evidence-based test selection beyond class-name conventions
+- [x] Apex test detection using source annotations with naming fallback
+- [x] Ranked test selection with shortest dependency paths, confidence, and evidence
+- [x] Static deployment-readiness checklist with explicit unexecuted validation gates
 - [ ] Benchmarks on documented synthetic and real-world fixture projects
 
 ## Security and privacy
