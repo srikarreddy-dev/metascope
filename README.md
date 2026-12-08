@@ -6,7 +6,7 @@
 
 MetaScope scans a local Salesforce DX source tree, builds a metadata dependency graph, and estimates which artifacts may be affected by a proposed change. It is designed for developer workstations and CI pipelines; it does not require Salesforce credentials or connect to an org.
 
-> **Status:** Early alpha (v0.7.0). MetaScope combines conservative Apex lexical analysis, structured Flow XML extraction, static LWC import and reactive-wire analysis, method-level Apex dependency resolution, LWC template/event-contract analysis, graph-explained Apex test selection, and a static deployment-readiness checklist. It is not a complete Apex/JavaScript/HTML compiler or deployment approval system. It never executes Apex tests or approves a deployment.
+> **Status:** Early alpha (v0.8.0). MetaScope combines conservative Apex lexical analysis, structured Flow XML extraction, static LWC import and reactive-wire analysis, method-level Apex dependency resolution, LWC template/event-contract analysis, graph-explained Apex test selection, and a static deployment-readiness checklist. It is not a complete Apex/JavaScript/HTML compiler or deployment approval system. It never executes Apex tests or approves a deployment.
 
 ## Why this exists
 
@@ -42,6 +42,15 @@ Salesforce changes often cross boundaries between Apex, Flows, Lightning Web Com
 - Calculate an explainable 0–100 impact-risk score with explicit dependency, test-gap, and unmapped-path factors.
 - Compare current and pre-change Salesforce DX snapshots so deleted metadata and removed dependencies remain in the impact graph.
 - Run entirely offline with Python's standard library.
+
+### Advanced metadata resolution (v0.8)
+
+- Flow fields in supported record operations are qualified by their owning object; typed record variables, lookup outputs and record-triggered resources can resolve simple field references in formulas and element references.
+- Apex lexical matching is case-insensitive and rejects ambiguous symbols. Flow action and schema resolution use type-compatible targets.
+- Static JavaScript export-from declarations produce module dependencies, including local LWC re-export chains.
+- The declared local namespace in sfdx-project.json enables local namespaced Apex imports, Flow actions, schema imports and LWC module specifiers. Unrecognized external namespaces are not silently stripped.
+
+These are conservative static rules. Relationship paths, dynamic formula evaluation, multiple package namespaces and full compiler semantics remain outside the supported subset.
 
 ## Quick start
 
@@ -192,10 +201,13 @@ The test plan is a recommendation, not a claim of coverage. The readiness checkl
 - [x] LWC reactive `@wire` adapter and `$property` dependency extraction
 - [x] Method-level resolution for unambiguous `@AuraEnabled` Apex imports
 - [x] Static child CustomEvent dispatch and parent handler correlation
-- [ ] JavaScript re-export analysis and dynamic event-dispatch resolution
+- [x] Static JavaScript re-export analysis
+- [ ] Dynamic event-dispatch resolution
 - [ ] Full Apex parser and semantic symbol resolution
-- [ ] More complete Flow formula, dynamic reference, and invocable-action handling
-- [ ] Namespace-aware and package-aware symbol resolution
+- [x] Typed Flow resource references and scoped record fields
+- [ ] Dynamic Flow references and full invocable-action signature resolution
+- [x] Explicit local DX namespace handling for supported imports and actions
+- [ ] Full package-aware symbol resolution
 - [x] SARIF 2.1.0 output with source locations and stable finding fingerprints
 - [x] Baseline-aware impact analysis for added, modified, and deleted metadata
 - [x] Copyable GitHub Actions workflow that uploads findings to code scanning
