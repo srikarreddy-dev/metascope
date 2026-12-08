@@ -8,6 +8,7 @@ evidence for human review.
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections import defaultdict
 from pathlib import Path
@@ -61,13 +62,21 @@ def _metadata_identity(path: Path, relative: Path) -> tuple[str, str] | None:
 def _candidate_files(root: Path) -> list[Path]:
     ignored = {".git", ".sf", ".sfdx", "node_modules", ".venv", "venv", "__pycache__"}
     files: list[Path] = []
-    for path in root.rglob("*"):
-        if not path.is_file() or any(part in ignored for part in path.parts):
-            continue
-        if path.stat().st_size > 2_000_000:
-            continue
-        if _metadata_identity(path, path.relative_to(root)):
-            files.append(path)
+    for directory, dirs, filenames in os.walk(root, followlinks=False):
+        parent = Path(directory)
+        dirs[:] = sorted(
+            name for name in dirs
+            if name not in ignored and not (parent / name).is_symlink()
+        )
+        for filename in sorted(filenames):
+            path = parent / filename
+            if path.is_symlink() or not _metadata_identity(path, path.relative_to(root)):
+                continue
+            try:
+                if path.is_file() and path.stat().st_size <= 2_000_000:
+                    files.append(path)
+            except OSError:
+                continue
     return sorted(files)
 
 

@@ -12,15 +12,38 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: ${{ matrix.python }}
           cache: pip
       - name: Install project and test tools
-        run: python -m pip install --upgrade pip pytest ruff && pip install -e .
+        run: python -m pip install --upgrade pip build pytest ruff && pip install -e .
       - name: Lint
         run: ruff check .
       - name: Test
         run: pytest
+      - name: Synthetic benchmark
+        run: python -m metascope.benchmark --sizes 1 10 50 --repeats 3 --check --output benchmark.json
+      - name: Archive benchmark
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: benchmark-python-${{ matrix.python }}
+          path: benchmark.json
+          if-no-files-found: warn
+      - name: Build distribution
+        run: python -m build
+      - name: Smoke-test isolated wheel install
+        run: |
+          python -m venv "$RUNNER_TEMP/metascope-wheel"
+          "$RUNNER_TEMP/metascope-wheel/bin/python" -m pip install --no-deps dist/*.whl
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/metascope-wheel/bin/metascope" --version
+          "$RUNNER_TEMP/metascope-wheel/bin/metascope" scan "$GITHUB_WORKSPACE/examples/salesforce-dx" --json
+          "$RUNNER_TEMP/metascope-wheel/bin/python" -m metascope.benchmark --sizes 1 --repeats 1 --check
