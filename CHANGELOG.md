@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.0 — Benchmarking and release hardening
+
+- Add reproducible synthetic fixture generation with a hand-specified dependency oracle, precision/recall/F1 and test-selection evaluation.
+- Report median scan time, impact time and separately measured peak traced Python allocations.
+- Run the accuracy check and wheel installation smoke tests in CI and retain benchmark artifacts.
+- Prune ignored directories during discovery and skip symbolic links.
+- Add CLI version reporting and regression tests.
+
 ## 0.8.0 — Advanced metadata intelligence
 
 - Qualify Flow record fields by their owning object and resolve simple typed formula/resource references.

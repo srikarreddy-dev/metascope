@@ -6,7 +6,7 @@
 
 MetaScope scans a local Salesforce DX source tree, builds a metadata dependency graph, and estimates which artifacts may be affected by a proposed change. It is designed for developer workstations and CI pipelines; it does not require Salesforce credentials or connect to an org.
 
-> **Status:** Early alpha (v0.8.0). MetaScope combines conservative Apex lexical analysis, structured Flow XML extraction, static LWC import and reactive-wire analysis, method-level Apex dependency resolution, LWC template/event-contract analysis, graph-explained Apex test selection, and a static deployment-readiness checklist. It is not a complete Apex/JavaScript/HTML compiler or deployment approval system. It never executes Apex tests or approves a deployment.
+> **Status:** Beta (v0.9.0). MetaScope combines conservative Apex lexical analysis, structured Flow XML extraction, static LWC import and reactive-wire analysis, method-level Apex dependency resolution, LWC template/event-contract analysis, graph-explained Apex test selection, and a static deployment-readiness checklist. It is not a complete Apex/JavaScript/HTML compiler or deployment approval system. It never executes Apex tests or approves a deployment.
 
 ## Why this exists
 
@@ -174,6 +174,16 @@ Salesforce DX source tree
 
 See [docs/architecture.md](docs/architecture.md) for design choices and known limitations.
 
+## Reproducible benchmarks
+
+Run the synthetic invoice-module evaluation from a checked-out repository or installed package:
+
+~~~bash
+python -m metascope.benchmark --sizes 1 10 50 --repeats 3 --check --output benchmark.json
+~~~
+
+The generator creates an independent expected set of local artifact dependency pairs and expected test candidates. It reports precision, recall, F1, errors, median scan time, impact analysis time, and peak Python allocations. CI publishes the actual JSON output for each run. See [benchmark methodology](docs/benchmarking.md) for scope and interpretation. These measurements are not real-org accuracy or performance claims.
+
 ## Development
 
 ~~~bash
@@ -215,7 +225,8 @@ The test plan is a recommendation, not a claim of coverage. The readiness checkl
 - [x] Apex test detection using source annotations with naming fallback
 - [x] Ranked test selection with shortest dependency paths, confidence, and evidence
 - [x] Static deployment-readiness checklist with explicit unexecuted validation gates
-- [ ] Benchmarks on documented synthetic and real-world fixture projects
+- [x] Reproducible synthetic dependency accuracy and performance benchmarks
+- [ ] Independent real-world Salesforce project evaluation
 
 ## Security and privacy
 

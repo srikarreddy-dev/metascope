@@ -7,6 +7,7 @@ import json
 import sys
 from pathlib import Path
 
+from . import __version__
 from .analyzer import analyze_impact, merge_dependency_graphs, project_summary
 from .report import (
     impact_markdown,
@@ -29,6 +30,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="metascope",
         description="Analyze Salesforce DX metadata dependencies without connecting to an org.",
     )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     scan = subparsers.add_parser("scan", help="Scan a Salesforce DX project")
