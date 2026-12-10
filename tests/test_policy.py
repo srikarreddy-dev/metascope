@@ -34,12 +34,17 @@ def test_fail_closed(changes):
 
 
 @pytest.mark.parametrize("data", [
-    [], {"unexpected": True}, {"max_risk": "medium"}, {"max_dependents": True},
+    {"unexpected": True}, {"max_risk": "medium"}, {"max_dependents": True},
     {"max_dependents": -1}, {"require_tests": "false"}, {"max_risk": []},
 ])
 def test_invalid_policy(data):
     with pytest.raises(ValueError):
         Policy.from_dict(data)
+
+
+def test_non_object_policy():
+    with pytest.raises(TypeError):
+        Policy.from_dict([])
 
 
 def test_optional_tests():
