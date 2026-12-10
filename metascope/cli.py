@@ -16,6 +16,7 @@ from .report import (
     render_test_plan_markdown,
 )
 from .scanner import scan_project
+from .policy import Policy, evaluate_policy
 
 
 def _write_output(content: str, destination: str | None) -> None:
@@ -62,6 +63,7 @@ def build_parser() -> argparse.ArgumentParser:
             "or a deployment-readiness JSON checklist"
         ),
     )
+    impact.add_argument("--policy", help="Evaluate a JSON policy; emit policy JSON and exit 3 on violation")
     impact.add_argument("--output", help="Write report to a file instead of stdout")
     return parser
 
@@ -92,6 +94,12 @@ def main(argv: list[str] | None = None) -> int:
             graph = merge_dependency_graphs(graph, baseline_graph)
 
         report = analyze_impact(graph, args.changed)
+        if args.policy:
+            with Path(args.policy).open(encoding="utf-8") as stream:
+                policy = Policy.from_dict(json.load(stream))
+            result = evaluate_policy(report, policy)
+            _write_output(json.dumps(result, indent=2), args.output)
+            return 0 if result["passed"] else 3
         if args.format == "json":
             output = json.dumps(report.to_dict(), indent=2)
         elif args.format == "sarif":
