@@ -43,6 +43,8 @@ def build_parser() -> argparse.ArgumentParser:
     diff = subparsers.add_parser("diff", help="Compare two metadata graphs")
     diff.add_argument("project", help="Candidate Salesforce DX project")
     diff.add_argument("--baseline-project", required=True, help="Baseline Salesforce DX project")
+    diff.add_argument("--max-new-edges", type=int, help="Maximum allowed new edge triples")
+    diff.add_argument("--max-removed-nodes", type=int, help="Maximum allowed removed nodes")
     diff.add_argument("--output", help="Write JSON to a file")
 
     impact = subparsers.add_parser("impact", help="Analyze dependents of changed metadata")
@@ -82,8 +84,19 @@ def main(argv: list[str] | None = None) -> int:
         graph = scan_project(args.project)
         if args.command == "diff":
             baseline = scan_project(args.baseline_project)
-            _write_output(json.dumps(compare_graphs(baseline, graph), indent=2), args.output)
-            return 0
+            result = compare_graphs(baseline, graph)
+            thresholds = {
+                "added_edges": args.max_new_edges,
+                "removed_nodes": args.max_removed_nodes,
+            }
+            limits = {key: value for key, value in thresholds.items() if value is not None}
+            if any(value < 0 for value in limits.values()):
+                raise ValueError("graph limits must be nonnegative")
+            if limits:
+                findings = [key for key, limit in limits.items() if len(result[key]) > limit]
+                result["gate"] = {"limits": limits, "findings": findings, "passed": not findings}
+            _write_output(json.dumps(result, indent=2), args.output)
+            return 3 if limits and findings else 0
         if args.command == "scan":
             payload = {"summary": project_summary(graph, args.project), "graph": graph.to_dict()}
             if args.json:
