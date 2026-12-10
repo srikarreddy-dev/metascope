@@ -1,0 +1,46 @@
+# metascope — product guide and edition specification
+
+**Status: public engineering preview.** Salesforce DX change-review tooling. Intended audience: Salesforce engineers reviewing pull requests offline. No paid edition is currently available. Community and merged preview features are implemented; the remaining edition rows are requirements, not shipped functionality.
+
+## Get started
+
+Python 3.11+; install from a trusted checkout with `python -m pip install -e .`.
+
+### First workflow
+
+Run `metascope diff candidate --baseline-project baseline --output changes.json`. Review added/removed nodes and edges, and coupling changes. For a CI policy, create `policy.json` with `{"max_risk":"moderate","max_dependents":50,"require_tests":true}` and run `metascope impact candidate --changed PATH --policy policy.json`. Exit 0 passes a static gate, 3 indicates a violation, 2 indicates an input error. Never interpret this as Salesforce deployment approval.
+
+### Verification and troubleshooting
+
+- Reproduce the repository's README test commands on your checked-out revision.
+- Historical CI for the merged foundation: [workflow 48637901682](https://github.com/srikarreddy-dev/metascope/actions/runs/48637901682). This is evidence for that revision, not a warranty of future builds.
+- Start with synthetic inputs, keep credentials out of source and issue reports, and retain the revision, configuration and sanitized error output when filing a bug.
+- If analysis fails or output is incomplete, do not treat an absent finding as proof of safety.
+
+Reference material: [Graph comparison](graph-diff.md), [policy guide](policy-preview.md), [user guide](user-guide.md).
+
+## Edition boundaries and acceptance criteria
+
+| Edition | Scope | Status and required evidence |
+|---|---|---|
+| Community | Existing documented core | Available from repository; follow current version and limitations |
+| Pro | Diff and configurable risk gates; Versioned policy profiles, change comparison budgets and CI report exports | First capability available as public preview; remaining work requires documented interface, positive/negative regression tests, clean-install verification and versioned export |
+| Team | Shared policy distribution with version pinning, per-project settings and review evidence | Planned; demonstrate two authorized users, denied cross-scope access, configuration versioning and conflict behavior |
+| Enterprise | SSO/RBAC, immutable audit retention, validated Salesforce-org integration and independent security review | Planned; threat model, least privilege, retention/recovery tests, independent review and support terms required |
+| Commercial/OEM | Separately negotiated support, integration or future proprietary add-ons | Not offered; ownership, dependency review and written agreement required |
+
+## Operational and security limits
+
+Unresolved metadata, false negatives and static-only analysis; no deployment or Apex execution. Use trusted local inputs and follow the repository's security boundaries. No service-level agreement, hosted operation, compliance certification or production readiness is promised.
+
+## Licensing and distribution
+
+The existing MIT license continues to apply to the public code and its existing grants. Do not move already-published features behind an exclusive proprietary grant or imply that a paid key is needed to exercise MIT rights. A future paid offer may sell support, managed services, or separately developed proprietary add-ons after ownership and dependency review. No new license, price, entitlement service, checkout or billing system is authorized by this guide. Keep license verification and legal terms separate from runtime configuration.
+
+## Release checklist
+
+- [ ] Complete remaining Pro scope and end-to-end acceptance tests.
+- [ ] Complete Team and Enterprise controls; verify isolation and audit claims.
+- [ ] Record ownership and third-party notices; obtain maintainer approval of any commercial terms.
+- [ ] Publish versioned package, reproducible setup, migration/rollback notes and support/security contact process.
+- [ ] Independently review release; do not market unfinished features as available.
