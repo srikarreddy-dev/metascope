@@ -10,6 +10,8 @@ MetaScope scans a local Salesforce DX source tree, builds a metadata dependency 
 
 ## Start here
 
+- [Engineering portfolio and study materials](docs/portfolio/README.md) — five flagship releases and interview preparation.
+
 - [User guide](docs/user-guide.md) — installation, reports, troubleshooting and supported scope.
 - [Walkthrough](docs/demo.md) — run the bundled sample and reproduce its impact report.
 - [Benchmark methodology](docs/benchmarking.md) — measured synthetic accuracy and performance.
