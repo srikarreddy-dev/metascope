@@ -9,6 +9,7 @@ from pathlib import Path
 
 from . import __version__
 from .analyzer import analyze_impact, merge_dependency_graphs, project_summary
+from .graph_diff import compare_graphs
 from .policy import Policy, evaluate_policy
 from .report import (
     impact_markdown,
@@ -38,6 +39,11 @@ def build_parser() -> argparse.ArgumentParser:
     scan.add_argument("project", help="Path to the Salesforce DX project")
     scan.add_argument("--json", action="store_true", help="Emit graph and summary as JSON")
     scan.add_argument("--output", help="Write output to a file instead of stdout")
+
+    diff = subparsers.add_parser("diff", help="Compare two metadata graphs")
+    diff.add_argument("project", help="Candidate Salesforce DX project")
+    diff.add_argument("--baseline-project", required=True, help="Baseline Salesforce DX project")
+    diff.add_argument("--output", help="Write JSON to a file")
 
     impact = subparsers.add_parser("impact", help="Analyze dependents of changed metadata")
     impact.add_argument("project", help="Path to the current Salesforce DX project")
@@ -74,6 +80,10 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         graph = scan_project(args.project)
+        if args.command == "diff":
+            baseline = scan_project(args.baseline_project)
+            _write_output(json.dumps(compare_graphs(baseline, graph), indent=2), args.output)
+            return 0
         if args.command == "scan":
             payload = {"summary": project_summary(graph, args.project), "graph": graph.to_dict()}
             if args.json:
