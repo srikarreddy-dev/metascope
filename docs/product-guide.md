@@ -24,7 +24,7 @@ Reference material: [Graph comparison](graph-diff.md), [policy guide](policy-pre
 | Edition | Scope | Status and required evidence |
 |---|---|---|
 | Community | Existing documented core | Available from repository; follow current version and limitations |
-| Pro | Diff and configurable risk gates; Versioned policy profiles, change comparison budgets and CI report exports | First capability available as public preview; remaining work requires documented interface, positive/negative regression tests, clean-install verification and versioned export |
+| Pro | Diff, configurable risk gates and structural budgets; versioned policy profiles and CI report exports | First capability available as public preview; remaining work requires documented interface, positive/negative regression tests, clean-install verification and versioned export |
 | Team | Shared policy distribution with version pinning, per-project settings and review evidence | Planned; demonstrate two authorized users, denied cross-scope access, configuration versioning and conflict behavior |
 | Enterprise | SSO/RBAC, immutable audit retention, validated Salesforce-org integration and independent security review | Planned; threat model, least privilege, retention/recovery tests, independent review and support terms required |
 | Commercial/OEM | Separately negotiated support, integration or future proprietary add-ons | Not offered; ownership, dependency review and written agreement required |
@@ -44,3 +44,7 @@ The existing MIT license continues to apply to the public code and its existing 
 - [ ] Record ownership and third-party notices; obtain maintainer approval of any commercial terms.
 - [ ] Publish versioned package, reproducible setup, migration/rollback notes and support/security contact process.
 - [ ] Independently review release; do not market unfinished features as available.
+
+## Structural CI budgets preview
+
+Add `--max-new-edges 10 --max-removed-nodes 0` to the diff command to gate added edge triples and removed node keys. Thresholds are optional nonnegative integers. Exit 3 means a threshold was exceeded, 2 means invalid input, and 0 means a report was generated and any configured gates passed. The JSON gate field appears only when a threshold is configured. Passing is not a deployment approval.
