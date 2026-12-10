@@ -52,3 +52,7 @@ Add `--max-new-edges 10 --max-removed-nodes 0` to the diff command to gate added
 ## Versioned policy profiles (local collaboration preview)
 
 Keep a reviewed JSON profile in version control: `{"schema_version":1,"profile_id":"review","revision":2,"policy":{"max_risk":"moderate","max_dependents":10,"require_tests":true}}`. Run `metascope impact PROJECT --changed PATH --policy-profile profile.json`. Optionally supply `--expected-profile-sha256 DIGEST` to reject any byte change (including whitespace). The report identifies the profile ID, revision and exact-byte SHA-256. All policy fields are mandatory; duplicate/unknown keys and unsupported versions are rejected. A profile is not an authenticated policy distribution service or deployment authorization. Keep expected digests in a separately trusted CI configuration. The original --policy input remains supported.
+
+## Static review evidence preview
+
+Add `--review-evidence` to an impact command using `--policy-profile`. The report includes SHA-256 fingerprints of the analyzed graph and impact report, the tool version and an evidence digest over the entire policy decision. The graph digest describes the scanner output, not every byte of the source tree. Use `metascope.audit_evidence.verify_evidence(report, expected_sha256)` with a digest stored independently in a trusted CI artifact record. An embedded checksum alone is not authentication; anyone able to rewrite the report can recompute it. No signature, durable audit store or deployment approval is supplied. Retain the source revision separately.

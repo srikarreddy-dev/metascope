@@ -9,6 +9,7 @@ from pathlib import Path
 
 from . import __version__
 from .analyzer import analyze_impact, merge_dependency_graphs, project_summary
+from .audit_evidence import attach_evidence
 from .graph_diff import compare_graphs
 from .policy import Policy, evaluate_policy
 from .policy_profile import load_profile
@@ -78,6 +79,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     policy_options.add_argument("--policy-profile", help="Versioned JSON policy profile")
     impact.add_argument("--expected-profile-sha256", help="Pin the exact profile file bytes")
+    impact.add_argument("--review-evidence", action="store_true", help="Add review fingerprints")
     impact.add_argument("--output", help="Write report to a file instead of stdout")
     return parser
 
@@ -125,10 +127,14 @@ def main(argv: list[str] | None = None) -> int:
         report = analyze_impact(graph, args.changed)
         if args.expected_profile_sha256 is not None and not args.policy_profile:
             raise ValueError("profile fingerprint requires --policy-profile")
+        if args.review_evidence and not args.policy_profile:
+            raise ValueError("review evidence requires --policy-profile")
         if args.policy_profile:
             policy, evidence = load_profile(args.policy_profile, args.expected_profile_sha256)
             result = evaluate_policy(report, policy)
             result["policy_profile"] = evidence
+            if args.review_evidence:
+                result = attach_evidence(result, graph, report)
             _write_output(json.dumps(result, indent=2), args.output)
             return 0 if result["passed"] else 3
         if args.policy:
