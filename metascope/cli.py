@@ -11,6 +11,7 @@ from . import __version__
 from .analyzer import analyze_impact, merge_dependency_graphs, project_summary
 from .graph_diff import compare_graphs
 from .policy import Policy, evaluate_policy
+from .policy_profile import load_profile
 from .report import (
     impact_markdown,
     impact_sarif,
@@ -71,9 +72,12 @@ def build_parser() -> argparse.ArgumentParser:
             "or a deployment-readiness JSON checklist"
         ),
     )
-    impact.add_argument(
+    policy_options = impact.add_mutually_exclusive_group()
+    policy_options.add_argument(
         "--policy", help="Evaluate a JSON policy; emit policy JSON and exit 3 on violation"
     )
+    policy_options.add_argument("--policy-profile", help="Versioned JSON policy profile")
+    impact.add_argument("--expected-profile-sha256", help="Pin the exact profile file bytes")
     impact.add_argument("--output", help="Write report to a file instead of stdout")
     return parser
 
@@ -119,6 +123,14 @@ def main(argv: list[str] | None = None) -> int:
             graph = merge_dependency_graphs(graph, baseline_graph)
 
         report = analyze_impact(graph, args.changed)
+        if args.expected_profile_sha256 is not None and not args.policy_profile:
+            raise ValueError("profile fingerprint requires --policy-profile")
+        if args.policy_profile:
+            policy, evidence = load_profile(args.policy_profile, args.expected_profile_sha256)
+            result = evaluate_policy(report, policy)
+            result["policy_profile"] = evidence
+            _write_output(json.dumps(result, indent=2), args.output)
+            return 0 if result["passed"] else 3
         if args.policy:
             with Path(args.policy).open(encoding="utf-8") as stream:
                 policy = Policy.from_dict(json.load(stream))
@@ -137,7 +149,7 @@ def main(argv: list[str] | None = None) -> int:
             output = impact_markdown(report, graph)
         _write_output(output, args.output)
         return 0 if report.risk != "unknown" else 2
-    except (OSError, TypeError, ValueError) as error:
+    except (OSError, RecursionError, TypeError, ValueError) as error:
         print(f"metascope: {error}", file=sys.stderr)
         return 2
 

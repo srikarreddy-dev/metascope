@@ -48,3 +48,7 @@ The existing MIT license continues to apply to the public code and its existing 
 ## Structural CI budgets preview
 
 Add `--max-new-edges 10 --max-removed-nodes 0` to the diff command to gate added edge triples and removed node keys. Thresholds are optional nonnegative integers. Exit 3 means a threshold was exceeded, 2 means invalid input, and 0 means a report was generated and any configured gates passed. The JSON gate field appears only when a threshold is configured. Passing is not a deployment approval.
+
+## Versioned policy profiles (local collaboration preview)
+
+Keep a reviewed JSON profile in version control: `{"schema_version":1,"profile_id":"review","revision":2,"policy":{"max_risk":"moderate","max_dependents":10,"require_tests":true}}`. Run `metascope impact PROJECT --changed PATH --policy-profile profile.json`. Optionally supply `--expected-profile-sha256 DIGEST` to reject any byte change (including whitespace). The report identifies the profile ID, revision and exact-byte SHA-256. All policy fields are mandatory; duplicate/unknown keys and unsupported versions are rejected. A profile is not an authenticated policy distribution service or deployment authorization. Keep expected digests in a separately trusted CI configuration. The original --policy input remains supported.
