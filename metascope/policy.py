@@ -6,18 +6,18 @@ from typing import Any
 
 from .models import ImpactReport
 
-_RISKS = {"low": 0, "medium": 1, "high": 2}
+_RISKS = {"low": 0, "moderate": 1, "high": 2, "critical": 3}
 
 
 @dataclass(frozen=True, slots=True)
 class Policy:
-    max_risk: str = "medium"
+    max_risk: str = "moderate"
     max_dependents: int = 50
     require_tests: bool = True
 
     def __post_init__(self) -> None:
         if not isinstance(self.max_risk, str) or self.max_risk not in _RISKS:
-            raise ValueError("max_risk must be low, medium or high")
+            raise ValueError("max_risk must be low, moderate, high or critical")
         if type(self.max_dependents) is not int or self.max_dependents < 0:
             raise ValueError("max_dependents must be a nonnegative integer")
         if type(self.require_tests) is not bool:
