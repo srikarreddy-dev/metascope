@@ -26,7 +26,7 @@ class Policy:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Policy:
         if not isinstance(data, dict):
-            raise ValueError("policy must be an object")
+            raise TypeError("policy must be an object")
         if set(data) - {"max_risk", "max_dependents", "require_tests"}:
             raise ValueError("unknown policy fields")
         return cls(**data)
