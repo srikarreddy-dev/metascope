@@ -53,3 +53,19 @@ def test_cli_diff(monkeypatch, capsys):
     assert main(["diff", "new", "--baseline-project", "old"]) == 0
     report = json.loads(capsys.readouterr().out)
     assert report["added_nodes"][0]["key"] == "B"
+
+
+def test_cli_diff_gate(monkeypatch, capsys):
+    before = graph("A", "Old")
+    after = graph("A", "B")
+    after.add_edge(DependencyEdge("A", "B", "uses", "new"))
+    graphs = {"old": before, "new": after}
+    monkeypatch.setattr("metascope.cli.scan_project", graphs.__getitem__)
+    args = ["diff", "new", "--baseline-project", "old"]
+    assert main(args + ["--max-new-edges", "0", "--max-removed-nodes", "0"]) == 3
+    result = json.loads(capsys.readouterr().out)
+    assert result["gate"]["findings"] == ["added_edges", "removed_nodes"]
+    assert not result["deployment_approved"]
+    assert main(args + ["--max-new-edges", "1", "--max-removed-nodes", "1"]) == 0
+    assert json.loads(capsys.readouterr().out)["gate"]["passed"]
+    assert main(args + ["--max-new-edges", "-1"]) == 2
