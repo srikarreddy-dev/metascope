@@ -80,6 +80,7 @@ def build_parser() -> argparse.ArgumentParser:
     policy_options.add_argument("--policy-profile", help="Versioned JSON policy profile")
     impact.add_argument("--expected-profile-sha256", help="Pin the exact profile file bytes")
     impact.add_argument("--review-evidence", action="store_true", help="Add review fingerprints")
+    impact.add_argument("--strict-scan", action="store_true", help="Reject skipped or oversized metadata")
     impact.add_argument("--output", help="Write report to a file instead of stdout")
     return parser
 
@@ -87,7 +88,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        graph = scan_project(args.project)
+        strict = getattr(args, "strict_scan", False)
+        graph = scan_project(args.project, strict=True) if strict else scan_project(args.project)
         if args.command == "diff":
             baseline = scan_project(args.baseline_project)
             result = compare_graphs(baseline, graph)
@@ -121,7 +123,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.baseline_project:
-            baseline_graph = scan_project(args.baseline_project)
+            baseline_graph = (scan_project(args.baseline_project, strict=True) if strict
+                              else scan_project(args.baseline_project))
             graph = merge_dependency_graphs(graph, baseline_graph)
 
         report = analyze_impact(graph, args.changed)

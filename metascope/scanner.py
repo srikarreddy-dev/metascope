@@ -59,23 +59,35 @@ def _metadata_identity(path: Path, relative: Path) -> tuple[str, str] | None:
     return None
 
 
-def _candidate_files(root: Path) -> list[Path]:
+def _candidate_files(root: Path, *, strict: bool = False) -> list[Path]:
     ignored = {".git", ".sf", ".sfdx", "node_modules", ".venv", "venv", "__pycache__"}
     files: list[Path] = []
-    for directory, dirs, filenames in os.walk(root, followlinks=False):
+    def walk_error(error: OSError) -> None:
+        if strict:
+            raise error
+
+    for directory, dirs, filenames in os.walk(root, followlinks=False, onerror=walk_error):
         parent = Path(directory)
+        if strict and any(name not in ignored and (parent / name).is_symlink() for name in dirs):
+            raise ValueError("symbolic directory in strict scan")
         dirs[:] = sorted(
             name for name in dirs
             if name not in ignored and not (parent / name).is_symlink()
         )
         for filename in sorted(filenames):
             path = parent / filename
-            if path.is_symlink() or not _metadata_identity(path, path.relative_to(root)):
+            if not _metadata_identity(path, path.relative_to(root)):
                 continue
             try:
-                if path.is_file() and path.stat().st_size <= 2_000_000:
+                if not path.is_symlink() and path.is_file() and path.stat().st_size <= 2_000_000:
                     files.append(path)
+                    if strict and len(files) > 10000:
+                        raise ValueError("strict scan file count limit")
+                elif strict:
+                    raise ValueError(f"unsupported metadata file: {path.relative_to(root)}")
             except OSError:
+                if strict:
+                    raise
                 continue
     return sorted(files)
 
@@ -135,7 +147,7 @@ def _line_excerpt(text: str, line_number: int) -> str:
     return ""
 
 
-def scan_project(project_dir: str | Path) -> DependencyGraph:
+def scan_project(project_dir: str | Path, *, strict: bool = False) -> DependencyGraph:
     """Scan a Salesforce DX source tree and construct a dependency graph."""
     root = Path(project_dir).expanduser().resolve()
     if not root.exists() or not root.is_dir():
@@ -149,7 +161,8 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
     lwc_bundle_dirs: dict[str, Path] = {}
     names_to_keys: dict[str, set[str]] = defaultdict(set)
 
-    for path in _candidate_files(root):
+    total_bytes = 0
+    for path in _candidate_files(root, strict=strict):
         relative = path.relative_to(root)
         identity = _metadata_identity(path, relative)
         if identity is None:
@@ -166,8 +179,18 @@ def scan_project(project_dir: str | Path) -> DependencyGraph:
             else key
         )
         try:
-            file_text = path.read_text(encoding="utf-8", errors="replace")
+            if strict:
+                with path.open("rb") as stream:
+                    raw = stream.read(2_000_001)
+                total_bytes += len(raw)
+                if len(raw) > 2_000_000 or total_bytes > 64 * 1024 * 1024:
+                    raise ValueError("strict scan byte limit")
+                file_text = raw.decode("utf-8")
+            else:
+                file_text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
+            if strict:
+                raise
             file_text = None
 
         graph.add_node(
