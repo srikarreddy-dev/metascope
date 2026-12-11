@@ -60,3 +60,7 @@ Add `--review-evidence` to an impact command using `--policy-profile`. The repor
 ## Release source inventory
 
 Run `python3 tools/release_inventory.py > /tmp/source-inventory.json` from a clean repository root and `python3 tools/release_inventory.py --verify /tmp/source-inventory.json` against the same revision. CI tests the inventory tool and archives a bounded, deterministic manifest of tracked regular files, Git blob IDs and SHA-256 hashes of checkout bytes. Dirty tracked files and unsupported file types fail closed; untracked files are intentionally excluded. This requires a trusted checkout with no concurrent writer, and line-ending conversion can change hashes. It is a source inventory, not a dependency SBOM, signed provenance, reproducible binary build or security certification. Retain the manifest independently.
+
+## Strict metadata scan gate
+
+Add `--strict-scan` to `metascope impact` to reject recognized metadata files that are symlinks, nonregular, unreadable, oversized or invalid UTF-8, and nonignored symlink directories. The scan limits recognized files to 10,000, individual files to 2,000,000 bytes and total source bytes to 64 MiB. Both candidate and optional baseline use strict scanning. Normal scans retain their previous behavior. Strict scanning is a local safety gate, not proof of complete Salesforce dependency coverage; ignored directories, unsupported metadata and runtime references remain outside scope. Use a trusted checkout without concurrent writers.
