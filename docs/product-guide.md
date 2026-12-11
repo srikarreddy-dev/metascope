@@ -56,3 +56,7 @@ Keep a reviewed JSON profile in version control: `{"schema_version":1,"profile_i
 ## Static review evidence preview
 
 Add `--review-evidence` to an impact command using `--policy-profile`. The report includes SHA-256 fingerprints of the analyzed graph and impact report, the tool version and an evidence digest over the entire policy decision. The graph digest describes the scanner output, not every byte of the source tree. Use `metascope.audit_evidence.verify_evidence(report, expected_sha256)` with a digest stored independently in a trusted CI artifact record. An embedded checksum alone is not authentication; anyone able to rewrite the report can recompute it. No signature, durable audit store or deployment approval is supplied. Retain the source revision separately.
+
+## Release source inventory
+
+Run `python3 tools/release_inventory.py > /tmp/source-inventory.json` from a clean repository root and `python3 tools/release_inventory.py --verify /tmp/source-inventory.json` against the same revision. CI tests the inventory tool and archives a bounded, deterministic manifest of tracked regular files, Git blob IDs and SHA-256 hashes of checkout bytes. Dirty tracked files and unsupported file types fail closed; untracked files are intentionally excluded. This requires a trusted checkout with no concurrent writer, and line-ending conversion can change hashes. It is a source inventory, not a dependency SBOM, signed provenance, reproducible binary build or security certification. Retain the manifest independently.
