@@ -3,10 +3,10 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
 import stat
 import subprocess
 import sys
+from pathlib import Path
 
 MAX_FILES = 20000
 MAX_FILE = 64 * 1024 * 1024
@@ -16,8 +16,7 @@ MAX_MANIFEST = 8 * 1024 * 1024
 
 def git(root, *args):
     return subprocess.run(["git", "-C", str(root), *args], check=True,
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          timeout=30).stdout
+                          capture_output=True, timeout=30).stdout
 
 
 def inventory(root):
