@@ -23,3 +23,10 @@ def test_cli_review_evidence(monkeypatch, tmp_path, capsys):
     first["passed"] = True
     assert not verify_evidence(first, digest)
     assert main(["impact", "project", "--changed", "missing.cls", "--review-evidence"]) == 2
+
+
+def test_malformed_evidence_fails_closed():
+    assert not verify_evidence({"evidence_sha256": "x", "bad": float("nan")}, "x")
+    cyclic = {"evidence_sha256": "x"}
+    cyclic["cycle"] = cyclic
+    assert not verify_evidence(cyclic, "x")

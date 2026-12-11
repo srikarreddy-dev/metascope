@@ -41,4 +41,7 @@ def verify_evidence(result: dict[str, Any], expected_sha256: str) -> bool:
     if not isinstance(result, dict) or "evidence_sha256" not in result:
         return False
     body = {key: value for key, value in result.items() if key != "evidence_sha256"}
-    return result["evidence_sha256"] == expected_sha256 == fingerprint(body)
+    try:
+        return result["evidence_sha256"] == expected_sha256 == fingerprint(body)
+    except (TypeError, ValueError, RecursionError, UnicodeError):
+        return False
